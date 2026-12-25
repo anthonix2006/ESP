@@ -1,0 +1,6 @@
+{
+  "name": "ESP — Développement du potentiel humain",
+  "description": "Plateforme intégrée de développement du potentiel humain : diagnostic évolutif Synapter, exploration, apprentissage, projets et accompagnement IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

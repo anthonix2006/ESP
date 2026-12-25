@@ -1,0 +1,262 @@
+export type AppRoute =
+  | 'landing'
+  | 'home'
+  | 'explorer'
+  | 'learn'
+  | 'build'
+  | 'community'
+  | 'profile';
+
+export type EspDimension = 'energie' | 'systeme' | 'performance';
+
+export type EspPillar = 'apprendre' | 'faire' | 'creer';
+
+export interface UserProfile {
+  name: string;
+  roleLabel: string;
+  contextSummary: string;
+  weeklyHours: number;
+  currentFocus: string;
+  aspirations: string[];
+  declaredCapabilities: string[];
+  interests: string[];
+  constraints: string;
+  onboarded: boolean;
+  createdAt: string;
+}
+
+export interface DiagnosticQuestion {
+  id: string;
+  dimension: EspDimension;
+  prompt: string;
+  helper: string;
+  options: {
+    value: number; // 1 to 4
+    label: string;
+    detail: string;
+  }[];
+}
+
+export interface DiagnosticContextInput {
+  weeklyHours: number;
+  mainConstraint: string;
+  currentAspiration: string;
+  declaredSkills: string;
+  toDiscoverNote: string;
+}
+
+export interface AiDiagnosticSynthesis {
+  synthesis: string;
+  leveragePoints: string[];
+  obstacles: string[];
+  toExplore: string[];
+  recommendations: {
+    title: string;
+    rationale: string;
+    dimension: string;
+  }[];
+  epistemicNote: string;
+  generatedAt: string;
+}
+
+export interface SynapterDiagnostic {
+  id: string;
+  createdAt: string;
+  answers: Record<string, number>;
+  context: DiagnosticContextInput;
+  // Interpretable averages (1–4 scale, never presented as fixed human value)
+  levels: {
+    energie: number;
+    systeme: number;
+    performance: number;
+  };
+  situationLabel: string;
+  synthesis: string;
+  strengths: string[];
+  obstacles: string[];
+  declaredCapabilities: string[];
+  needsExploration: string[];
+  possibilities: string[];
+  priorities: string[];
+  recommendations: {
+    title: string;
+    why: string;
+    dimension: EspDimension;
+    action: string;
+  }[];
+  indicators: string[];
+  aiSynthesis?: AiDiagnosticSynthesis;
+}
+
+export interface PossibilityTrack {
+  id: string;
+  title: string;
+  domain: string;
+  summary: string;
+  coreAptitudes: string[];
+  paths: {
+    name: string;
+    nature: string;
+    description: string;
+  }[];
+  note: string;
+}
+
+export interface CourseLesson {
+  id: string;
+  title: string;
+  duration: string;
+  summary: string;
+  content: string;
+  whyItMatters: string;
+  howToApply: string;
+}
+
+export interface CourseExercise {
+  id: string;
+  prompt: string;
+  deliverable: string;
+}
+
+export interface CourseModule {
+  id: string;
+  title: string;
+  pillar: EspPillar;
+  domain: string;
+  level: 'Fondamentaux' | 'Intermédiaire' | 'Approfondissement';
+  durationLabel: string;
+  objective: string;
+  whyLearn: string;
+  howToMobilize: string;
+  skills: string[];
+  lessons: CourseLesson[];
+  exercise: CourseExercise;
+  checkQuestion: {
+    prompt: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  };
+}
+
+export interface LearningProgress {
+  completedLessons: string[];
+  completedExercises: string[];
+  passedChecks: string[];
+  personalNotes: Record<string, string>;
+}
+
+export interface Objective {
+  id: string;
+  title: string;
+  horizon: 'Cette semaine' | 'Ce mois' | 'Trimestre';
+  dimension: EspDimension;
+  why: string;
+  indicator: string;
+  done: boolean;
+  createdAt: string;
+}
+
+export interface ProjectMilestone {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface ProjectItem {
+  id: string;
+  title: string;
+  mode: 'Individuel' | 'Collectif';
+  stage: 'Exploration' | 'En cours' | 'Finalisé';
+  problem: string;
+  description: string;
+  skillsUsed: string[];
+  milestones: ProjectMilestone[];
+  retrospective: string;
+  updatedAt: string;
+}
+
+export interface PortfolioItem {
+  id: string;
+  title: string;
+  category: string;
+  dateLabel: string;
+  problemSolved: string;
+  whatWasBuilt: string;
+  lessonsLearned: string;
+  projectId?: string;
+}
+
+export interface DeclicESP {
+  id: string;
+  theme: string;
+  title: string;
+  readTime: string;
+  situation: string;
+  insight: string;
+  explanation: string;
+  mechanism: string;
+  experiment: string;
+  reflectionQuestion: string;
+}
+
+export interface CommunityPost {
+  id: string;
+  author: string;
+  role: string;
+  category: 'Discussion' | 'Ressource' | 'Collaboration' | 'Réalisation';
+  title: string;
+  body: string;
+  createdAt: string;
+  replies: {
+    id: string;
+    author: string;
+    role: string;
+    text: string;
+    createdAt: string;
+  }[];
+  interestedCount: number;
+}
+
+export interface MentorProfile {
+  id: string;
+  name: string;
+  role: string;
+  focusAreas: string[];
+  approach: string;
+  availability: string;
+  requested?: boolean;
+}
+
+export interface AiStructuredResponse {
+  answer: string;
+  knownFacts: string[];
+  deductions: string[];
+  hypotheses: string[];
+  unknowns: string[];
+  nextStep: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  structured?: AiStructuredResponse;
+  error?: string;
+  createdAt: string;
+}
+
+export interface EspState {
+  profile: UserProfile;
+  diagnostics: SynapterDiagnostic[];
+  learning: LearningProgress;
+  objectives: Objective[];
+  projects: ProjectItem[];
+  portfolio: PortfolioItem[];
+  declicReflections: Record<string, string>;
+  readDeclics: string[];
+  communityPosts: CommunityPost[];
+  mentors: MentorProfile[];
+  selectedPossibilityIds: string[];
+  hasSeenLanding: boolean;
+}
