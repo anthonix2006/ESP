@@ -225,7 +225,62 @@ export interface MentorProfile {
   focusAreas: string[];
   approach: string;
   availability: string;
+  sessionRateEur: number;
+  discoveryFree?: boolean;
+  experienceYears: number;
+  nextSlots: string[];
   requested?: boolean;
+  isUserCreated?: boolean;
+}
+
+export interface VideoPackChapter {
+  id: string;
+  title: string;
+  duration: string;
+  format: 'Vidéo' | 'Atelier' | 'Fiche PDF';
+  summary: string;
+}
+
+export interface VideoPack {
+  id: string;
+  title: string;
+  pillar: EspPillar;
+  instructor: string;
+  instructorRole: string;
+  level: 'Débutant' | 'Intermédiaire' | 'Complet';
+  totalDuration: string;
+  videosCount: number;
+  priceEur: number;
+  imageKey: 'learn' | 'build' | 'community' | 'declic' | 'hero';
+  summary: string;
+  outcomes: string[];
+  includesTutorSession: boolean;
+  chapters: VideoPackChapter[];
+}
+
+export interface TutorBooking {
+  id: string;
+  tutorId: string;
+  tutorName: string;
+  tutorRole: string;
+  format: 'Découverte · 30 min' | 'Accompagnement · 60 min' | 'Revue projet · 45 min';
+  slotLabel: string;
+  priceEur: number;
+  attachedDiagnosticSummary?: string;
+  note: string;
+  status: 'Confirmée' | 'Annulée';
+  createdAt: string;
+}
+
+export interface TutorAccount {
+  enabled: boolean;
+  tutorId: string;
+  bio: string;
+  specialty: string;
+  focusAreas: string[];
+  sessionRateEur: number;
+  availability: string;
+  nextSlots: string[];
 }
 
 export interface AiStructuredResponse {
@@ -257,6 +312,10 @@ export interface EspState {
   readDeclics: string[];
   communityPosts: CommunityPost[];
   mentors: MentorProfile[];
+  bookings: TutorBooking[];
+  unlockedPackIds: string[];
+  watchedChapterIds: string[];
+  tutorAccount?: TutorAccount;
   selectedPossibilityIds: string[];
   hasSeenLanding: boolean;
 }

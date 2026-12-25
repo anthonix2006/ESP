@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { MessageSquare, Plus, Check } from 'lucide-react';
-import { CommunityPost, EspState } from '../types';
+import { MessageSquare, Plus, Calendar, UserPlus } from 'lucide-react';
+import { CommunityPost, EspState, MentorProfile } from '../types';
 
 interface CommunityViewProps {
   state: EspState;
   onAddPost: (post: CommunityPost) => void;
   onAddReply: (postId: string, text: string) => void;
   onToggleInterest: (postId: string) => void;
-  onToggleMentorRequest: (mentorId: string) => void;
+  onBookTutor: (tutor: MentorProfile) => void;
+  onOpenTutorStudio: () => void;
 }
 
 export function CommunityView({
@@ -15,7 +16,8 @@ export function CommunityView({
   onAddPost,
   onAddReply,
   onToggleInterest,
-  onToggleMentorRequest,
+  onBookTutor,
+  onOpenTutorStudio,
 }: CommunityViewProps) {
   const [tab, setTab] = useState<'feed' | 'mentors'>('feed');
   const [categoryFilter, setCategoryFilter] = useState<'Tous' | CommunityPost['category']>('Tous');
@@ -258,21 +260,43 @@ export function CommunityView({
 
       {tab === 'mentors' && (
         <div className="space-y-6">
-          <p className="text-sm text-[#4D5760] max-w-2xl leading-relaxed">
-            Échangez avec des formateurs, chercheurs, ingénieurs et bâtisseurs prêts à éclairer votre parcours sans imposer leur propre chemin.
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-[#4D5760] max-w-2xl leading-relaxed">
+              Réservez un créneau avec des formateurs, chercheurs, ingénieurs et bâtisseurs, ou ouvrez votre propre profil d’encadreur.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenTutorStudio}
+              className="min-h-[44px] px-4 py-2 bg-[#14191D] text-white text-xs font-medium rounded-lg inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              {state.tutorAccount?.enabled ? 'Mon espace tuteur' : 'Devenir tuteur'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {state.mentors.map((mentor) => (
               <article
                 key={mentor.id}
                 className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-5"
               >
                 <div className="space-y-3">
-                  <div>
-                    <h2 className="font-display text-xl font-medium text-[#14191D]">
-                      {mentor.name}
-                    </h2>
-                    <div className="text-xs text-[#6C757D] mt-0.5">{mentor.role}</div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl font-medium text-[#14191D]">
+                        {mentor.name}
+                      </h2>
+                      <div className="text-xs text-[#6C757D] mt-0.5">{mentor.role}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-sm font-medium text-[#14191D] tabular-nums">
+                        {mentor.sessionRateEur} € / h
+                      </div>
+                      {mentor.discoveryFree && (
+                        <div className="text-[11px] font-medium text-[#1C5D4E]">
+                          1re séance offerte
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <p className="text-sm text-[#4D5760] leading-relaxed">
                     {mentor.approach}
@@ -280,25 +304,18 @@ export function CommunityView({
                   <div className="text-xs text-[#6C757D]">
                     Thèmes : <span className="text-[#14191D]">{mentor.focusAreas.join(' · ')}</span>
                   </div>
-                  <div className="text-xs text-[#1C5D4E]">{mentor.availability}</div>
+                  <div className="text-xs text-[#1C5D4E]">
+                    Prochains créneaux : {mentor.nextSlots.join(' · ')}
+                  </div>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => onToggleMentorRequest(mentor.id)}
-                  className={`min-h-[44px] w-full rounded-lg border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                    mentor.requested
-                      ? 'bg-[#E6EFEC] border-[#1C5D4E]/30 text-[#1C5D4E]'
-                      : 'bg-[#14191D] border-[#14191D] text-white hover:bg-[#2a3238]'
-                  }`}
+                  onClick={() => onBookTutor(mentor)}
+                  className="min-h-[44px] w-full rounded-lg bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
-                  {mentor.requested ? (
-                    <>
-                      <Check className="w-4 h-4" /> Demande enregistrée
-                    </>
-                  ) : (
-                    'Demander un échange'
-                  )}
+                  <Calendar className="w-4 h-4" />
+                  Réserver une séance
                 </button>
               </article>
             ))}

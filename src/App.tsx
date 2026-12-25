@@ -7,7 +7,7 @@ import {
   Users,
   User,
 } from 'lucide-react';
-import { AppRoute, EspState } from './types';
+import { AppRoute, EspState, MentorProfile, TutorAccount, TutorBooking } from './types';
 import {
   exportEspStateJson,
   loadEspState,
@@ -23,6 +23,8 @@ import { CommunityView } from './views/CommunityView';
 import { ProfileView } from './views/ProfileView';
 import { OnboardingModal } from './views/OnboardingModal';
 import { AiCompanionDrawer } from './components/AiCompanionDrawer';
+import { BookingModal } from './components/BookingModal';
+import { TutorStudioModal } from './components/TutorStudioModal';
 
 const DESKTOP_NAV: { id: AppRoute; label: string }[] = [
   { id: 'home', label: 'Accueil' },
@@ -49,6 +51,53 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState<string | undefined>(undefined);
   const [startQuizTrigger, setStartQuizTrigger] = useState(false);
+  const [bookingTutor, setBookingTutor] = useState<MentorProfile | null>(null);
+  const [bookingDiagSummary, setBookingDiagSummary] = useState<string | undefined>(undefined);
+  const [bookingNote, setBookingNote] = useState<string | undefined>(undefined);
+  const [tutorStudioOpen, setTutorStudioOpen] = useState(false);
+
+  const handleOpenBooking = useCallback(
+    (tutor: MentorProfile, diagnosticSummary?: string, defaultNote?: string) => {
+      setBookingTutor(tutor);
+      setBookingDiagSummary(diagnosticSummary);
+      setBookingNote(defaultNote);
+    },
+    [],
+  );
+
+  const handleConfirmBooking = useCallback((booking: TutorBooking) => {
+    setState((prev) => ({
+      ...prev,
+      bookings: [booking, ...prev.bookings],
+    }));
+  }, []);
+
+  const handleSaveTutorAccount = useCallback((account: TutorAccount) => {
+    setState((prev) => {
+      const mentorEntry: MentorProfile = {
+        id: account.tutorId,
+        name: prev.profile.name,
+        role: account.specialty,
+        focusAreas: account.focusAreas,
+        approach: account.bio,
+        availability: account.availability,
+        sessionRateEur: account.sessionRateEur,
+        discoveryFree: true,
+        experienceYears: 1,
+        nextSlots: account.nextSlots.length > 0 ? account.nextSlots : ['Sur rendez-vous'],
+        isUserCreated: true,
+      };
+      const exists = prev.mentors.some((m) => m.id === account.tutorId);
+      const mentors = exists
+        ? prev.mentors.map((m) => (m.id === account.tutorId ? mentorEntry : m))
+        : [mentorEntry, ...prev.mentors];
+      return {
+        ...prev,
+        tutorAccount: account,
+        mentors,
+      };
+    });
+  }, []);
 
   useEffect(() => {
     saveEspState(state);
@@ -218,6 +267,7 @@ export default function App() {
               })
             }
             onOpenAi={handleOpenAi}
+            onBookTutor={(tutor, diagSummary) => handleOpenBooking(tutor, diagSummary)}
           />
         )}
 
@@ -272,6 +322,27 @@ export default function App() {
                 },
               }))
             }
+            onUnlockPack={(packId) =>
+              setState((prev) => ({
+                ...prev,
+                unlockedPackIds: prev.unlockedPackIds.includes(packId)
+                  ? prev.unlockedPackIds
+                  : [...prev.unlockedPackIds, packId],
+              }))
+            }
+            onToggleChapter={(chapterId) =>
+              setState((prev) => {
+                const exists = prev.watchedChapterIds.includes(chapterId);
+                return {
+                  ...prev,
+                  watchedChapterIds: exists
+                    ? prev.watchedChapterIds.filter((id) => id !== chapterId)
+                    : [...prev.watchedChapterIds, chapterId],
+                };
+              })
+            }
+            onBookTutor={handleOpenBooking}
+            onOpenTutorStudio={() => setTutorStudioOpen(true)}
             onOpenAi={handleOpenAi}
           />
         )}
@@ -369,14 +440,8 @@ export default function App() {
                 ),
               }))
             }
-            onToggleMentorRequest={(mentorId) =>
-              setState((prev) => ({
-                ...prev,
-                mentors: prev.mentors.map((m) =>
-                  m.id === mentorId ? { ...m, requested: !m.requested } : m,
-                ),
-              }))
-            }
+            onBookTutor={(tutor) => handleOpenBooking(tutor)}
+            onOpenTutorStudio={() => setTutorStudioOpen(true)}
           />
         )}
 
@@ -384,6 +449,15 @@ export default function App() {
           <ProfileView
             state={state}
             onEditOnboarding={() => setOnboardingOpen(true)}
+            onCancelBooking={(bookingId) =>
+              setState((prev) => ({
+                ...prev,
+                bookings: prev.bookings.map((b) =>
+                  b.id === bookingId ? { ...b, status: 'Annulée' } : b,
+                ),
+              }))
+            }
+            onOpenTutorStudio={() => setTutorStudioOpen(true)}
             onExportJson={() => exportEspStateJson(state)}
             onResetState={() => {
               const fresh = resetEspState();
@@ -496,6 +570,22 @@ export default function App() {
         route={route}
         state={state}
         initialPrompt={aiPrompt}
+      />
+
+      <BookingModal
+        open={Boolean(bookingTutor)}
+        tutor={bookingTutor}
+        diagnosticSummary={bookingDiagSummary}
+        defaultNote={bookingNote}
+        onClose={() => setBookingTutor(null)}
+        onConfirm={handleConfirmBooking}
+      />
+
+      <TutorStudioModal
+        open={tutorStudioOpen}
+        state={state}
+        onClose={() => setTutorStudioOpen(false)}
+        onSaveTutorAccount={handleSaveTutorAccount}
       />
     </div>
   );

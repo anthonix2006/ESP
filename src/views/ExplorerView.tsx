@@ -9,7 +9,7 @@ import {
   AlertCircle,
   RotateCcw,
 } from 'lucide-react';
-import { EspState, SynapterDiagnostic } from '../types';
+import { EspState, MentorProfile, SynapterDiagnostic } from '../types';
 import { POSSIBILITY_TRACKS, SYNAPTER_QUESTIONS } from '../data/espData';
 import {
   buildSynapterDiagnostic,
@@ -27,6 +27,7 @@ interface ExplorerViewProps {
   ) => void;
   onTogglePossibility: (trackId: string) => void;
   onOpenAi: (prompt?: string) => void;
+  onBookTutor: (tutor: MentorProfile, diagnosticSummary?: string) => void;
 }
 
 export function ExplorerView({
@@ -37,6 +38,7 @@ export function ExplorerView({
   onUpdateDiagnosticAi,
   onTogglePossibility,
   onOpenAi,
+  onBookTutor,
 }: ExplorerViewProps) {
   const [subTab, setSubTab] = useState<'synapter' | 'possibilities'>('synapter');
   const [quizActive, setQuizActive] = useState(Boolean(startInQuiz));
@@ -636,6 +638,67 @@ export function ExplorerView({
                       </button>
                     </div>
                   </div>
+
+                  {/* Post-diagnostic Tutor Booking CTA */}
+                  <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 md:p-8 space-y-5">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-medium text-[#1C5D4E] mb-1">
+                          Accompagnement humain optionnel
+                        </p>
+                        <h3 className="font-display text-2xl font-medium text-[#14191D]">
+                          Réserver une séance avec un tuteur après votre diagnostic
+                        </h3>
+                        <p className="text-sm text-[#4D5760] mt-1 max-w-2xl">
+                          Si vous souhaitez être guidé pour transformer ces recommandations en plan concret, choisissez un encadreur ci-dessous. Votre synthèse Synapter sera jointe si vous le souhaitez.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {state.mentors.slice(0, 2).map((tutor) => (
+                        <div
+                          key={tutor.id}
+                          className="p-5 bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl flex flex-col justify-between gap-4"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-3 mb-1">
+                              <div>
+                                <h4 className="text-base font-medium text-[#14191D]">
+                                  {tutor.name}
+                                </h4>
+                                <p className="text-xs text-[#6C757D]">{tutor.role}</p>
+                              </div>
+                              <span className="font-mono text-xs font-medium text-[#1C5D4E] tabular-nums shrink-0">
+                                {tutor.discoveryFree
+                                  ? '1re séance offerte'
+                                  : `${tutor.sessionRateEur} € / h`}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#4D5760] leading-relaxed mt-2">
+                              {tutor.approach}
+                            </p>
+                            <p className="text-xs text-[#6C757D] mt-2">
+                              Prochain créneau : {tutor.nextSlots[0] ?? tutor.availability}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onBookTutor(
+                                tutor,
+                                `${activeDiag.situationLabel} — ${activeDiag.priorities[0] ?? 'Clarifier mes priorités.'}`,
+                              )
+                            }
+                            className="min-h-[44px] w-full px-4 py-2 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+                          >
+                            Réserver une place
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
                 </div>
               )}
             </div>

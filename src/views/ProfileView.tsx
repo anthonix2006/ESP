@@ -1,11 +1,13 @@
-import { Download, RotateCcw, ArrowRight } from 'lucide-react';
+import { Download, RotateCcw, ArrowRight, UserPlus } from 'lucide-react';
 import { AppRoute, EspState } from '../types';
-import { DECLICS_ESP, POSSIBILITY_TRACKS } from '../data/espData';
+import { DECLICS_ESP, POSSIBILITY_TRACKS, VIDEO_PACKS } from '../data/espData';
 import { describeLevelLabel } from '../services/synapterEngine';
 
 interface ProfileViewProps {
   state: EspState;
   onEditOnboarding: () => void;
+  onCancelBooking: (bookingId: string) => void;
+  onOpenTutorStudio: () => void;
   onExportJson: () => void;
   onResetState: () => void;
   onNavigate: (route: AppRoute) => void;
@@ -14,12 +16,17 @@ interface ProfileViewProps {
 export function ProfileView({
   state,
   onEditOnboarding,
+  onCancelBooking,
+  onOpenTutorStudio,
   onExportJson,
   onResetState,
   onNavigate,
 }: ProfileViewProps) {
   const savedTracks = POSSIBILITY_TRACKS.filter((t) =>
     state.selectedPossibilityIds.includes(t.id),
+  );
+  const unlockedPacks = VIDEO_PACKS.filter((p) =>
+    state.unlockedPackIds.includes(p.id),
   );
   const reflectionEntries = Object.entries(state.declicReflections).filter(
     ([, txt]) => txt.trim().length > 0,
@@ -104,6 +111,85 @@ export function ProfileView({
             className="text-xs font-medium text-[#1C5D4E] hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             Ouvrir Explorer <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      </div>
+
+      {/* Tutor Studio Card & Reserved Sessions */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Mes séances réservées
+            </h2>
+            <span className="font-mono text-xs text-[#6C757D] tabular-nums">
+              {state.bookings.filter((b) => b.status === 'Confirmée').length}
+            </span>
+          </div>
+          {state.bookings.length > 0 ? (
+            <ul className="divide-y divide-[#E2DFD7]">
+              {state.bookings.map((bk) => (
+                <li key={bk.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium text-[#14191D]">
+                      {bk.tutorName} · {bk.slotLabel}
+                    </div>
+                    <div className="text-xs text-[#6C757D] mt-0.5">
+                      {bk.format} · {bk.priceEur === 0 ? 'Gratuit' : `${bk.priceEur} €`} ·{' '}
+                      <span
+                        className={
+                          bk.status === 'Confirmée' ? 'text-[#1C5D4E]' : 'text-[#7D2E24]'
+                        }
+                      >
+                        {bk.status}
+                      </span>
+                    </div>
+                  </div>
+                  {bk.status === 'Confirmée' && (
+                    <button
+                      type="button"
+                      onClick={() => onCancelBooking(bk.id)}
+                      className="text-xs text-[#7D2E24] hover:underline shrink-0 cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-[#4D5760]">
+              Aucune séance réservée pour le moment. Vous pouvez réserver après votre diagnostic Synapter ou depuis Apprendre.
+            </p>
+          )}
+        </section>
+
+        <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[#1C5D4E]">
+              {state.tutorAccount?.enabled ? 'Profil tuteur actif' : 'Devenir encadreur'}
+            </div>
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Espace tuteur & revenus
+            </h2>
+            <p className="text-sm text-[#4D5760] leading-relaxed">
+              {state.tutorAccount?.enabled
+                ? `${state.tutorAccount.specialty} · ${state.tutorAccount.sessionRateEur} € / h · ${state.tutorAccount.availability}`
+                : 'Ouvrez votre fiche encadreur, définissez vos créneaux et suivez vos séances et revenus estimés (85 % net tuteur).'}
+            </p>
+            {unlockedPacks.length > 0 && (
+              <div className="text-xs text-[#6C757D] pt-2 border-t border-[#E2DFD7]">
+                Packs vidéo débloqués : {unlockedPacks.map((p) => p.title.split(':')[0]).join(' · ')}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onOpenTutorStudio}
+            className="min-h-[44px] px-4 py-2 bg-[#14191D] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer self-start"
+          >
+            <UserPlus className="w-4 h-4" />
+            {state.tutorAccount?.enabled ? 'Gérer mon espace tuteur' : 'Créer ma fiche tuteur'}
           </button>
         </section>
       </div>

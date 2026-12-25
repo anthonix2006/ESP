@@ -19,6 +19,15 @@ export function loadEspState(): EspState {
         ...INITIAL_ESP_STATE.learning,
         ...(parsed.learning ?? {}),
       },
+      bookings: Array.isArray(parsed.bookings) ? parsed.bookings : [],
+      unlockedPackIds: Array.isArray(parsed.unlockedPackIds) ? parsed.unlockedPackIds : [],
+      watchedChapterIds: Array.isArray(parsed.watchedChapterIds) ? parsed.watchedChapterIds : [],
+      mentors: Array.isArray(parsed.mentors)
+        ? parsed.mentors.map((m, idx) => ({
+            ...(INITIAL_ESP_STATE.mentors[idx] ?? INITIAL_ESP_STATE.mentors[0]),
+            ...m,
+          }))
+        : INITIAL_ESP_STATE.mentors,
     };
   } catch {
     return INITIAL_ESP_STATE;
