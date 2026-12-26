@@ -1,13 +1,30 @@
-import { Download, RotateCcw, ArrowRight, UserPlus } from 'lucide-react';
+import {
+  Download,
+  RotateCcw,
+  ArrowRight,
+  UserPlus,
+  ShieldCheck,
+  Bell,
+  LogIn,
+  LogOut,
+} from 'lucide-react';
+import { User } from 'firebase/auth';
 import { AppRoute, EspState } from '../types';
 import { DECLICS_ESP, POSSIBILITY_TRACKS, VIDEO_PACKS } from '../data/espData';
 import { describeLevelLabel } from '../services/synapterEngine';
 
 interface ProfileViewProps {
   state: EspState;
+  authUser: User | null;
+  isAdmin: boolean;
+  authBusy: boolean;
+  authError: string | null;
+  onSignInGoogle: () => void;
+  onSignOutGoogle: () => void;
   onEditOnboarding: () => void;
   onCancelBooking: (bookingId: string) => void;
   onOpenTutorStudio: () => void;
+  onOpenAdmin: () => void;
   onExportJson: () => void;
   onResetState: () => void;
   onNavigate: (route: AppRoute) => void;
@@ -15,9 +32,16 @@ interface ProfileViewProps {
 
 export function ProfileView({
   state,
+  authUser,
+  isAdmin,
+  authBusy,
+  authError,
+  onSignInGoogle,
+  onSignOutGoogle,
   onEditOnboarding,
   onCancelBooking,
   onOpenTutorStudio,
+  onOpenAdmin,
   onExportJson,
   onResetState,
   onNavigate,
@@ -28,6 +52,9 @@ export function ProfileView({
   const unlockedPacks = VIDEO_PACKS.filter((p) =>
     state.unlockedPackIds.includes(p.id),
   );
+  const enrolledCourses = state.practicalCourses.filter((c) =>
+    state.enrolledCourseIds.includes(c.id),
+  );
   const reflectionEntries = Object.entries(state.declicReflections).filter(
     ([, txt]) => txt.trim().length > 0,
   );
@@ -36,9 +63,11 @@ export function ProfileView({
     <div className="max-w-5xl mx-auto px-5 md:px-10 py-8 md:py-12 space-y-8">
       <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
         <div className="space-y-2">
-          <div className="text-xs text-[#6C757D]">Profil évolutif</div>
+          <div className="text-xs text-[#6C757D]">
+            {authUser ? `Compte Google connecté · ${authUser.email}` : 'Profil local · Non connecté'}
+          </div>
           <h1 className="font-display text-3xl font-medium text-[#14191D]">
-            {state.profile.name}
+            {authUser?.displayName || state.profile.name}
           </h1>
           <p className="text-sm text-[#4D5760]">{state.profile.roleLabel}</p>
           <div className="text-xs text-[#6C757D] pt-1">
@@ -47,14 +76,40 @@ export function ProfileView({
               {state.profile.weeklyHours} h / semaine
             </span>
           </div>
+          {authError && (
+            <p className="text-xs text-[#7D2E24] pt-1">{authError}</p>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onEditOnboarding}
-          className="min-h-[44px] px-5 py-2.5 bg-[#14191D] text-white text-sm font-medium rounded-lg cursor-pointer whitespace-nowrap self-start sm:self-center"
-        >
-          Mettre à jour mon contexte
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
+          {authUser ? (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignOutGoogle}
+              className="min-h-[44px] px-4 py-2.5 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] text-[#14191D] text-sm font-medium rounded-lg inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              <LogOut className="w-4 h-4" />
+              Déconnexion
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignInGoogle}
+              className="min-h-[44px] px-4 py-2.5 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              <LogIn className="w-4 h-4" />
+              Se connecter avec Google
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onEditOnboarding}
+            className="min-h-[44px] px-5 py-2.5 bg-[#14191D] text-white text-sm font-medium rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            Mettre à jour mon contexte
+          </button>
+        </div>
       </div>
 
       {/* Capabilities & Context */}
@@ -244,6 +299,93 @@ export function ProfileView({
           </div>
         </section>
       )}
+
+      {/* Actualités & Administration */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[#1C5D4E]">
+              {state.notificationPrefs.enabled
+                ? `Rappel matinal actif · ${state.notificationPrefs.time}`
+                : 'Rendez-vous du matin'}
+            </div>
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Actualités & formations suivies
+            </h2>
+            <p className="text-sm text-[#4D5760] leading-relaxed">
+              {enrolledCourses.length > 0
+                ? `${enrolledCourses.length} formation${enrolledCourses.length > 1 ? 's' : ''} enregistrée${enrolledCourses.length > 1 ? 's' : ''} : ${enrolledCourses.map((c) => c.title).slice(0, 2).join(' · ')}${enrolledCourses.length > 2 ? '…' : ''}`
+                : 'Consultez les conseils pratiques du matin (beauté, tech, études, business) et vos inscriptions.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('news')}
+              className="min-h-[44px] px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] text-[#14191D] text-sm font-medium rounded-lg inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Bell className="w-4 h-4 text-[#1C5D4E]" />
+              Ouvrir Actualités
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('learn')}
+              className="min-h-[44px] px-3 text-xs font-medium text-[#1C5D4E] hover:underline cursor-pointer"
+            >
+              Voir le catalogue
+            </button>
+          </div>
+        </section>
+
+        <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[#1C5D4E]">
+              {isAdmin
+                ? 'Accès administrateur vérifié'
+                : 'Accès réservé au propriétaire'}
+            </div>
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Administration
+            </h2>
+            <p className="text-sm text-[#4D5760] leading-relaxed">
+              {isAdmin
+                ? 'Gérez les formations en ligne, les encadreurs, les réservations reçues, les profils membres et les conseils du matin.'
+                : authUser
+                  ? 'Cet espace est protégé et réservé exclusivement au compte Google administrateur.'
+                  : 'Connectez-vous avec votre compte Google administrateur pour ouvrir le tableau de gestion.'}
+            </p>
+          </div>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="min-h-[44px] px-4 py-2 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer self-start"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Ouvrir l’administration
+            </button>
+          ) : !authUser ? (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignInGoogle}
+              className="min-h-[44px] px-4 py-2 bg-[#14191D] hover:bg-[#262e34] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer self-start disabled:opacity-60"
+            >
+              <LogIn className="w-4 h-4" />
+              Connexion Admin (Google)
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="min-h-[44px] px-4 py-2 bg-[#F7F6F2] border border-[#E2DFD7] text-[#6C757D] text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer self-start"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Vérifier l’accès
+            </button>
+          )}
+        </section>
+      </div>
 
       {/* Data Controls */}
       <section className="bg-[#EFEDE7] border border-[#E2DFD7] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

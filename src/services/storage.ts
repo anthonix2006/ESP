@@ -20,14 +20,48 @@ export function loadEspState(): EspState {
         ...(parsed.learning ?? {}),
       },
       bookings: Array.isArray(parsed.bookings) ? parsed.bookings : [],
-      unlockedPackIds: Array.isArray(parsed.unlockedPackIds) ? parsed.unlockedPackIds : [],
-      watchedChapterIds: Array.isArray(parsed.watchedChapterIds) ? parsed.watchedChapterIds : [],
-      mentors: Array.isArray(parsed.mentors)
-        ? parsed.mentors.map((m, idx) => ({
-            ...(INITIAL_ESP_STATE.mentors[idx] ?? INITIAL_ESP_STATE.mentors[0]),
+      unlockedPackIds: Array.isArray(parsed.unlockedPackIds)
+        ? parsed.unlockedPackIds
+        : INITIAL_ESP_STATE.unlockedPackIds,
+      watchedChapterIds: Array.isArray(parsed.watchedChapterIds)
+        ? parsed.watchedChapterIds
+        : INITIAL_ESP_STATE.watchedChapterIds,
+      practicalCourses:
+        Array.isArray(parsed.practicalCourses) && parsed.practicalCourses.length > 0
+          ? parsed.practicalCourses
+          : INITIAL_ESP_STATE.practicalCourses,
+      enrolledCourseIds: Array.isArray(parsed.enrolledCourseIds)
+        ? parsed.enrolledCourseIds
+        : INITIAL_ESP_STATE.enrolledCourseIds,
+      newsItems:
+        Array.isArray(parsed.newsItems) && parsed.newsItems.length > 0
+          ? parsed.newsItems
+          : INITIAL_ESP_STATE.newsItems,
+      notificationPrefs: parsed.notificationPrefs
+        ? { ...INITIAL_ESP_STATE.notificationPrefs, ...parsed.notificationPrefs }
+        : INITIAL_ESP_STATE.notificationPrefs,
+      mentors: (() => {
+        if (!Array.isArray(parsed.mentors) || parsed.mentors.length === 0) {
+          return INITIAL_ESP_STATE.mentors;
+        }
+        const normalized = parsed.mentors.map((m, idx) => {
+          const fallback = INITIAL_ESP_STATE.mentors[idx] ?? INITIAL_ESP_STATE.mentors[0];
+          return {
+            ...fallback,
             ...m,
-          }))
-        : INITIAL_ESP_STATE.mentors,
+            focusAreas: Array.isArray(m.focusAreas) && m.focusAreas.length > 0 ? m.focusAreas : fallback.focusAreas,
+            nextSlots: Array.isArray(m.nextSlots) && m.nextSlots.length > 0 ? m.nextSlots : fallback.nextSlots,
+            sessionRateEur: typeof m.sessionRateEur === 'number' && !Number.isNaN(m.sessionRateEur) ? m.sessionRateEur : fallback.sessionRateEur,
+            experienceYears: typeof m.experienceYears === 'number' && !Number.isNaN(m.experienceYears) ? m.experienceYears : fallback.experienceYears,
+          };
+        });
+        for (const defaultMentor of INITIAL_ESP_STATE.mentors) {
+          if (!normalized.some((m) => m.id === defaultMentor.id)) {
+            normalized.push(defaultMentor);
+          }
+        }
+        return normalized;
+      })(),
     };
   } catch {
     return INITIAL_ESP_STATE;

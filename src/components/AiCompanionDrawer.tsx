@@ -17,7 +17,9 @@ const SECTION_LABELS: Record<AppRoute, string> = {
   learn: 'Apprendre (100% Academy)',
   build: 'Construire & Portfolio',
   community: 'Communauté & Mentorat',
+  news: 'Actualités & conseils du matin',
   profile: 'Profil',
+  admin: 'Administration',
 };
 
 const QUICK_PROMPTS: Record<AppRoute, string[]> = {
@@ -27,7 +29,9 @@ const QUICK_PROMPTS: Record<AppRoute, string[]> = {
   learn: ['Que devrais-je apprendre en priorité ?', 'Aide-moi à transformer ce cours en pratique'],
   build: ['Aide-moi à réduire mon projet à une version de 7 jours', 'Comment formuler un problème clair ?'],
   community: ['Comment formuler une bonne demande de mentorat ?', 'Comment présenter mon avancée ?'],
+  news: ['Propose-moi une idée de conseil du matin pratique', 'Quelle formation complète ce conseil ?'],
   profile: ['Aide-moi à formuler mes points d’appui actuels', 'Quelles informations manque-t-il pour mieux me connaître ?'],
+  admin: ['Propose une nouvelle formation pratique à ajouter', 'Rédige un conseil du matin court et utile'],
 };
 
 export function AiCompanionDrawer({

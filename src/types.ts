@@ -4,8 +4,10 @@ export type AppRoute =
   | 'explorer'
   | 'learn'
   | 'build'
+  | 'news'
   | 'community'
-  | 'profile';
+  | 'profile'
+  | 'admin';
 
 export type EspDimension = 'energie' | 'systeme' | 'performance';
 
@@ -301,6 +303,54 @@ export interface AiChatMessage {
   createdAt: string;
 }
 
+export type CourseDomain =
+  | 'Tech & Dev'
+  | 'Design'
+  | 'Data & IA'
+  | 'Beauté & Bien-être'
+  | 'Business'
+  | 'Soutien & Langues'
+  | 'Organisation';
+
+export interface PracticalCourse {
+  id: string;
+  title: string;
+  domain: CourseDomain;
+  instructor: string;
+  hoursLabel: string;
+  learnersCount: number;
+  level: 'Débutant' | 'Intermédiaire' | 'Avancé';
+  priceEur: number; // 0 = gratuit
+  featured?: boolean;
+  iconKey: 'code' | 'palette' | 'database' | 'sparkles' | 'briefcase' | 'languages' | 'compass';
+  summary: string;
+  audience: string;
+}
+
+export type NewsCategory =
+  | 'Tech & IA'
+  | 'Beauté & Bien-être'
+  | 'Études & Carrière'
+  | 'Entrepreneuriat'
+  | 'Design & Création';
+
+export interface NewsItem {
+  id: string;
+  category: NewsCategory;
+  title: string;
+  morningLine: string;
+  body: string;
+  actionTip: string;
+  publishedLabel: string;
+  relatedDomain?: CourseDomain;
+}
+
+export interface NotificationPrefs {
+  enabled: boolean;
+  time: string; // e.g. '07:30'
+  topics: NewsCategory[];
+}
+
 export interface EspState {
   profile: UserProfile;
   diagnostics: SynapterDiagnostic[];
@@ -315,6 +365,10 @@ export interface EspState {
   bookings: TutorBooking[];
   unlockedPackIds: string[];
   watchedChapterIds: string[];
+  practicalCourses: PracticalCourse[];
+  enrolledCourseIds: string[];
+  newsItems: NewsItem[];
+  notificationPrefs: NotificationPrefs;
   tutorAccount?: TutorAccount;
   selectedPossibilityIds: string[];
   hasSeenLanding: boolean;

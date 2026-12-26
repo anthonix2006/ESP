@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "ESP — Humain d'abord. Systèmes ensuite.",
+  "short_name": "ESP",
+  "description": "Développez votre potentiel : diagnostic Synapter, formations pratiques, packs vidéo, encadreurs et conseils du matin.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#1C5D4E",
+  "background_color": "#F7F6F2",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,815 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  Plus,
+  Trash2,
+  Star,
+  Lock,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
+import { User } from 'firebase/auth';
+import {
+  CourseDomain,
+  EspState,
+  MentorProfile,
+  NewsCategory,
+  NewsItem,
+  PracticalCourse,
+} from '../types';
+import { CloudBooking, CloudUserMember } from '../services/espCloud';
+
+interface AdminViewProps {
+  state: EspState;
+  authUser: User | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  authBusy: boolean;
+  authError: string | null;
+  cloudSeeded: boolean;
+  cloudBusy: boolean;
+  cloudError: string | null;
+  cloudBookings: CloudBooking[];
+  cloudMembers: CloudUserMember[];
+  onSignInGoogle: () => void;
+  onSignOutGoogle: () => void;
+  onSeedCatalog: () => void;
+  onRefreshAdminData: () => void;
+  onBack: () => void;
+  onAddCourse: (course: PracticalCourse) => void;
+  onToggleCourseFeatured: (id: string) => void;
+  onDeleteCourse: (id: string) => void;
+  onAddTutor: (tutor: MentorProfile) => void;
+  onDeleteTutor: (id: string) => void;
+  onUpdateTutorRate: (id: string, rate: number) => void;
+  onAddNews: (item: NewsItem) => void;
+  onDeleteNews: (id: string) => void;
+}
+
+const COURSE_DOMAINS: CourseDomain[] = [
+  'Tech & Dev',
+  'Design',
+  'Data & IA',
+  'Beauté & Bien-être',
+  'Business',
+  'Soutien & Langues',
+  'Organisation',
+];
+
+const NEWS_CATEGORIES: NewsCategory[] = [
+  'Tech & IA',
+  'Beauté & Bien-être',
+  'Études & Carrière',
+  'Entrepreneuriat',
+  'Design & Création',
+];
+
+const DOMAIN_ICON_MAP: Record<CourseDomain, PracticalCourse['iconKey']> = {
+  'Tech & Dev': 'code',
+  Design: 'palette',
+  'Data & IA': 'database',
+  'Beauté & Bien-être': 'sparkles',
+  Business: 'briefcase',
+  'Soutien & Langues': 'languages',
+  Organisation: 'compass',
+};
+
+export function AdminView({
+  state,
+  authUser,
+  authReady,
+  isAdmin,
+  authBusy,
+  authError,
+  cloudSeeded,
+  cloudBusy,
+  cloudError,
+  cloudBookings,
+  cloudMembers,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onSeedCatalog,
+  onRefreshAdminData,
+  onBack,
+  onAddCourse,
+  onToggleCourseFeatured,
+  onDeleteCourse,
+  onAddTutor,
+  onDeleteTutor,
+  onUpdateTutorRate,
+  onAddNews,
+  onDeleteNews,
+}: AdminViewProps) {
+  const [tab, setTab] = useState<'overview' | 'courses' | 'profiles' | 'news'>('overview');
+
+  // New Course form
+  const [cTitle, setCTitle] = useState('');
+  const [cDomain, setCDomain] = useState<CourseDomain>('Tech & Dev');
+  const [cInstructor, setCInstructor] = useState('');
+  const [cHours, setCHours] = useState('20 h');
+  const [cLevel, setCLevel] = useState<PracticalCourse['level']>('Débutant');
+  const [cPrice, setCPrice] = useState(29);
+  const [cSummary, setCSummary] = useState('');
+  const [cAudience, setCAudience] = useState('');
+  const [cFeatured, setCFeatured] = useState(true);
+
+  // New Tutor form
+  const [tName, setTName] = useState('');
+  const [tRole, setTRole] = useState('');
+  const [tRate, setTRate] = useState(30);
+  const [tFocus, setTFocus] = useState('');
+  const [tApproach, setTApproach] = useState('');
+
+  // New News form
+  const [nTitle, setNTitle] = useState('');
+  const [nCat, setNCat] = useState<NewsCategory>('Beauté & Bien-être');
+  const [nBody, setNBody] = useState('');
+  const [nTip, setNTip] = useState('');
+
+  // Strict Google-only Admin Gate
+  if (!authReady) {
+    return (
+      <div className="max-w-lg mx-auto px-5 py-16 text-center text-sm text-[#4D5760]">
+        Vérification de la session Google…
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <div className="max-w-lg mx-auto px-5 py-12 space-y-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#4D5760] hover:text-[#14191D] cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" /> Retour au profil
+        </button>
+
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl p-8 space-y-5 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#E6EFEC] text-[#1C5D4E] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-medium text-[#14191D]">
+              Administration protégée
+            </h1>
+            <p className="text-sm text-[#4D5760] leading-relaxed">
+              Cet espace est réservé exclusivement au compte Google du propriétaire. Connectez-vous pour gérer les formations, les encadreurs, les réservations et les actualités en ligne.
+            </p>
+          </div>
+          {authError && <p className="text-xs text-[#7D2E24]">{authError}</p>}
+          <button
+            type="button"
+            disabled={authBusy}
+            onClick={onSignInGoogle}
+            className="w-full min-h-[46px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            <LogIn className="w-4 h-4" />
+            Se connecter avec Google
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="max-w-lg mx-auto px-5 py-12 space-y-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#4D5760] hover:text-[#14191D] cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" /> Retour au profil
+        </button>
+
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl p-8 space-y-5 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#FDF4F3] text-[#7D2E24] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-medium text-[#14191D]">
+              Accès refusé
+            </h1>
+            <p className="text-sm text-[#4D5760] leading-relaxed">
+              Le compte <span className="font-medium text-[#14191D]">{authUser.email}</span> n’est pas autorisé à accéder à l’administration ESP. L’accès et l’écriture en base sont verrouillés au seul compte Google administrateur.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={authBusy}
+            onClick={async () => {
+              await onSignOutGoogle();
+              onSignInGoogle();
+            }}
+            className="w-full min-h-[44px] bg-[#14191D] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Changer de compte Google
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const confirmedBookings = cloudBookings.filter((b) => b.status === 'Confirmée');
+
+  const submitCourse = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cTitle.trim() || !cInstructor.trim()) return;
+    onAddCourse({
+      id: `pc-${Date.now()}`,
+      title: cTitle.trim(),
+      domain: cDomain,
+      instructor: cInstructor.trim(),
+      hoursLabel: cHours.trim() || '12 h',
+      learnersCount: 1,
+      level: cLevel,
+      priceEur: Math.max(0, Number(cPrice) || 0),
+      featured: cFeatured,
+      iconKey: DOMAIN_ICON_MAP[cDomain],
+      summary: cSummary.trim() || 'Formation pratique conçue pour progresser étape par étape.',
+      audience: cAudience.trim() || 'Étudiants, créateurs et professionnels.',
+    });
+    setCTitle('');
+    setCInstructor('');
+    setCSummary('');
+    setCAudience('');
+  };
+
+  const submitTutor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tName.trim() || !tRole.trim()) return;
+    onAddTutor({
+      id: `mentor-admin-${Date.now()}`,
+      name: tName.trim(),
+      role: tRole.trim(),
+      focusAreas: tFocus
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      approach:
+        tApproach.trim() ||
+        'Accompagnement personnalisé centré sur vos objectifs concrets.',
+      availability: 'Sur rendez-vous · visio',
+      sessionRateEur: Math.max(0, Number(tRate) || 30),
+      discoveryFree: true,
+      experienceYears: 4,
+      nextSlots: ['Mar. 18h00', 'Jeu. 18h30', 'Sam. 10h00'],
+    });
+    setTName('');
+    setTRole('');
+    setTFocus('');
+    setTApproach('');
+  };
+
+  const submitNews = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nTitle.trim() || !nBody.trim()) return;
+    onAddNews({
+      id: `news-${Date.now()}`,
+      category: nCat,
+      title: nTitle.trim(),
+      morningLine: `Conseil du matin · ${nCat}`,
+      body: nBody.trim(),
+      actionTip: nTip.trim() || 'Appliquez ce conseil une fois dès aujourd’hui.',
+      publishedLabel: 'Publié à l’instant',
+      relatedDomain:
+        nCat === 'Beauté & Bien-être'
+          ? 'Beauté & Bien-être'
+          : nCat === 'Tech & IA'
+            ? 'Tech & Dev'
+            : nCat === 'Entrepreneuriat'
+              ? 'Business'
+              : nCat === 'Design & Création'
+                ? 'Design'
+                : 'Soutien & Langues',
+    });
+    setNTitle('');
+    setNBody('');
+    setNTip('');
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-5 md:px-10 py-8 md:py-12 space-y-8">
+      <div className="space-y-4 border-b border-[#E2DFD7] pb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#4D5760] hover:text-[#14191D] cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" /> Retour au profil
+          </button>
+          <div className="flex items-center gap-2 text-xs text-[#6C757D]">
+            <span>{authUser.email}</span>
+            <button
+              type="button"
+              onClick={onRefreshAdminData}
+              disabled={cloudBusy}
+              className="min-h-[36px] px-3 bg-white border border-[#E2DFD7] rounded-lg text-[#14191D] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
+              Actualiser
+            </button>
+            <button
+              type="button"
+              onClick={onSignOutGoogle}
+              className="min-h-[36px] px-3 bg-white border border-[#E2DFD7] rounded-lg text-[#7D2E24] cursor-pointer"
+            >
+              Déconnexion
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium text-[#1C5D4E] mb-1">
+              Administration · Base de données connectée
+            </p>
+            <h1 className="font-display text-3xl md:text-4xl font-medium text-[#14191D]">
+              Espace administrateur ESP
+            </h1>
+            <p className="text-xs text-[#6C757D] mt-1">
+              Chaque ajout ou modification est enregistré dans Firestore et visible en direct par tous vos testeurs.
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-1 p-1 bg-[#EFEDE7] rounded-lg overflow-x-auto no-scrollbar max-w-full">
+            {[
+              { id: 'overview' as const, label: 'Vue globale' },
+              { id: 'courses' as const, label: 'Formations' },
+              { id: 'profiles' as const, label: 'Profils & tuteurs' },
+              { id: 'news' as const, label: 'Actualités' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`min-h-[40px] px-3.5 py-1.5 text-sm font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                  tab === item.id
+                    ? 'bg-white text-[#14191D] shadow-sm'
+                    : 'text-[#4D5760] hover:text-[#14191D]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!cloudSeeded && (
+          <div className="bg-[#E6EFEC] border border-[#1C5D4E]/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="text-sm text-[#14191D]">
+              <span className="font-semibold">Première mise en ligne :</span> publiez le catalogue de départ (formations, encadreurs et actualités) dans Firestore en un clic pour vos testeurs.
+            </div>
+            <button
+              type="button"
+              disabled={cloudBusy}
+              onClick={onSeedCatalog}
+              className="min-h-[42px] px-4 py-2 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-xs font-medium rounded-lg inline-flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              Publier le catalogue initial
+            </button>
+          </div>
+        )}
+
+        {cloudError && (
+          <div className="text-xs text-[#7D2E24] bg-[#FDF4F3] border border-[#C97B70] rounded-xl px-4 py-3">
+            {cloudError}
+          </div>
+        )}
+      </div>
+
+      {/* OVERVIEW */}
+      {tab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { label: 'Formations actives', value: state.practicalCourses.length },
+              { label: 'Encadreurs / tuteurs', value: state.mentors.length },
+              { label: 'Réservations reçues', value: confirmedBookings.length },
+              { label: 'Testeurs inscrits', value: cloudMembers.length },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="bg-white border border-[#E2DFD7] rounded-2xl p-5"
+              >
+                <div className="text-xs text-[#6C757D]">{stat.label}</div>
+                <div className="font-mono text-3xl font-medium text-[#14191D] tabular-nums mt-1">
+                  {stat.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-3">
+              <h2 className="font-display text-xl font-medium text-[#14191D]">
+                Séances réservées (cloud)
+              </h2>
+              {confirmedBookings.length > 0 ? (
+                <ul className="divide-y divide-[#E2DFD7] text-xs">
+                  {confirmedBookings.slice(0, 8).map((b) => (
+                    <li key={b.id} className="py-2.5 flex justify-between gap-2">
+                      <div>
+                        <div className="text-[#14191D] font-medium">
+                          {b.learnerName || 'Testeur'} → {b.tutorName}
+                        </div>
+                        <div className="text-[#6C757D] mt-0.5">
+                          {b.slotLabel} · {b.format}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[#1C5D4E] tabular-nums shrink-0">
+                        {b.priceEur === 0 ? 'Gratuit' : `${b.priceEur} €`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[#4D5760]">
+                  Aucune réservation enregistrée dans Firestore pour le moment.
+                </p>
+              )}
+            </section>
+
+            <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-3">
+              <h2 className="font-display text-xl font-medium text-[#14191D]">
+                Derniers testeurs connectés
+              </h2>
+              {cloudMembers.length > 0 ? (
+                <ul className="divide-y divide-[#E2DFD7] text-xs">
+                  {cloudMembers.slice(0, 8).map((m) => (
+                    <li key={m.uid} className="py-2.5 flex justify-between gap-2">
+                      <div>
+                        <div className="text-[#14191D] font-medium">{m.displayName}</div>
+                        <div className="text-[#6C757D] mt-0.5">{m.roleLabel}</div>
+                      </div>
+                      <span className="text-[#6C757D] tabular-nums shrink-0">
+                        {m.enrolledCourseIds.length} cours · {m.diagnosticsCount} diag.
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[#4D5760]">
+                  Partagez le lien de l’application : chaque testeur connecté avec Google apparaîtra ici.
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* COURSES MANAGEMENT */}
+      {tab === 'courses' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <form
+            onSubmit={submitCourse}
+            className="lg:col-span-5 bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4"
+          >
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Ajouter une formation
+            </h2>
+            <input
+              type="text"
+              required
+              value={cTitle}
+              onChange={(e) => setCTitle(e.target.value)}
+              placeholder="Titre de la formation"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                value={cDomain}
+                onChange={(e) => setCDomain(e.target.value as CourseDomain)}
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              >
+                {COURSE_DOMAINS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={cLevel}
+                onChange={(e) => setCLevel(e.target.value as PracticalCourse['level'])}
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              >
+                <option value="Débutant">Débutant</option>
+                <option value="Intermédiaire">Intermédiaire</option>
+                <option value="Avancé">Avancé</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              required
+              value={cInstructor}
+              onChange={(e) => setCInstructor(e.target.value)}
+              placeholder="Nom du formateur"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={cHours}
+                onChange={(e) => setCHours(e.target.value)}
+                placeholder="Durée (ex : 20 h)"
+                className="min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              />
+              <input
+                type="number"
+                min={0}
+                value={cPrice}
+                onChange={(e) => setCPrice(Number(e.target.value))}
+                placeholder="Prix (€)"
+                className="min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
+              />
+            </div>
+            <textarea
+              rows={2}
+              value={cSummary}
+              onChange={(e) => setCSummary(e.target.value)}
+              placeholder="Ce que l’apprenant va savoir faire"
+              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <input
+              type="text"
+              value={cAudience}
+              onChange={(e) => setCAudience(e.target.value)}
+              placeholder="Public cible (ex : Étudiants, entrepreneurs)"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <label className="flex items-center gap-2 text-xs text-[#4D5760] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cFeatured}
+                onChange={(e) => setCFeatured(e.target.checked)}
+                className="accent-[#1C5D4E] w-4 h-4"
+              />
+              Mettre « À la une » dans le catalogue
+            </label>
+            <button
+              type="submit"
+              disabled={cloudBusy}
+              className="w-full min-h-[44px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" /> Publier la formation
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
+            {state.practicalCourses.map((course) => (
+              <div key={course.id} className="p-5 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-xs text-[#6C757D]">
+                    <span className="text-[#1C5D4E] font-medium">{course.domain}</span> ·{' '}
+                    {course.instructor} · {course.hoursLabel} ·{' '}
+                    <span className="font-mono tabular-nums">
+                      {course.priceEur === 0 ? 'Gratuit' : `${course.priceEur} €`}
+                    </span>
+                  </div>
+                  <div className="text-sm font-medium text-[#14191D] mt-0.5">
+                    {course.title}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onToggleCourseFeatured(course.id)}
+                    className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border cursor-pointer ${
+                      course.featured
+                        ? 'bg-[#E6EFEC] border-[#1C5D4E]/30 text-[#1C5D4E]'
+                        : 'bg-[#F7F6F2] border-[#E2DFD7] text-[#6C757D]'
+                    }`}
+                    aria-label="Mettre à la une"
+                  >
+                    <Star className={`w-4 h-4 ${course.featured ? 'fill-[#1C5D4E]' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCourse(course.id)}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
+                    aria-label="Supprimer la formation"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* PROFILES & TUTORS */}
+      {tab === 'profiles' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <form
+            onSubmit={submitTutor}
+            className="lg:col-span-5 bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4"
+          >
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Ajouter un profil tuteur
+            </h2>
+            <input
+              type="text"
+              required
+              value={tName}
+              onChange={(e) => setTName(e.target.value)}
+              placeholder="Nom complet"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <div className="grid grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={tRole}
+                onChange={(e) => setTRole(e.target.value)}
+                placeholder="Spécialité"
+                className="col-span-2 min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              />
+              <input
+                type="number"
+                min={0}
+                value={tRate}
+                onChange={(e) => setTRate(Number(e.target.value))}
+                placeholder="€/h"
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
+              />
+            </div>
+            <input
+              type="text"
+              value={tFocus}
+              onChange={(e) => setTFocus(e.target.value)}
+              placeholder="Domaines (virgules)"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <textarea
+              rows={2}
+              value={tApproach}
+              onChange={(e) => setTApproach(e.target.value)}
+              placeholder="Présentation courte"
+              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <button
+              type="submit"
+              disabled={cloudBusy}
+              className="w-full min-h-[44px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" /> Créer le profil encadreur
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-6">
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
+              <div className="px-5 py-3.5 text-xs font-semibold text-[#14191D]">
+                Encadreurs & formateurs ({state.mentors.length})
+              </div>
+              {state.mentors.map((mentor) => (
+                <div
+                  key={mentor.id}
+                  className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[#14191D]">{mentor.name}</div>
+                    <div className="text-xs text-[#6C757D] mt-0.5">
+                      {mentor.role} · {mentor.focusAreas.join(', ')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="text-xs text-[#6C757D]">€/h</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={mentor.sessionRateEur}
+                      onChange={(e) =>
+                        onUpdateTutorRate(mentor.id, Math.max(0, Number(e.target.value) || 0))
+                      }
+                      className="w-20 min-h-[40px] px-2.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs font-mono tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTutor(mentor.id)}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
+                      aria-label="Retirer ce profil"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
+              <div className="px-5 py-3.5 text-xs font-semibold text-[#14191D]">
+                Profils testeurs inscrits ({cloudMembers.length})
+              </div>
+              {cloudMembers.length > 0 ? (
+                cloudMembers.map((m) => (
+                  <div key={m.uid} className="p-5 flex items-center justify-between gap-4 text-xs">
+                    <div>
+                      <div className="text-sm font-medium text-[#14191D]">{m.displayName}</div>
+                      <div className="text-[#6C757D] mt-0.5">
+                        {m.roleLabel} · {m.weeklyHours} h/sem · Rappel matin :{' '}
+                        {m.notificationEnabled ? m.notificationTime : 'désactivé'}
+                      </div>
+                    </div>
+                    <span className="font-mono text-[#1C5D4E] tabular-nums shrink-0">
+                      {m.enrolledCourseIds.length} inscr.
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div className="p-5 text-xs text-[#4D5760]">
+                  Aucun testeur inscrit pour le moment.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NEWS MANAGEMENT */}
+      {tab === 'news' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <form
+            onSubmit={submitNews}
+            className="lg:col-span-5 bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4"
+          >
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Publier un conseil du matin
+            </h2>
+            <select
+              value={nCat}
+              onChange={(e) => setNCat(e.target.value as NewsCategory)}
+              className="w-full min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            >
+              {NEWS_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              required
+              value={nTitle}
+              onChange={(e) => setNTitle(e.target.value)}
+              placeholder="Titre de la notification / actualité"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <textarea
+              rows={3}
+              required
+              value={nBody}
+              onChange={(e) => setNBody(e.target.value)}
+              placeholder="Contenu court et pratique"
+              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <input
+              type="text"
+              value={nTip}
+              onChange={(e) => setNTip(e.target.value)}
+              placeholder="Action simple à faire aujourd’hui"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <button
+              type="submit"
+              disabled={cloudBusy}
+              className="w-full min-h-[44px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" /> Publier dans Actualités
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
+            {state.newsItems.map((item) => (
+              <div key={item.id} className="p-5 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-xs text-[#6C757D]">
+                    <span className="text-[#1C5D4E] font-medium">{item.category}</span> ·{' '}
+                    {item.publishedLabel}
+                  </div>
+                  <div className="text-sm font-medium text-[#14191D] mt-0.5">
+                    {item.title}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDeleteNews(item.id)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer shrink-0"
+                  aria-label="Supprimer l’actualité"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,313 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global hardened helpers
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    // Admin strictly locked to the owner's verified Google account
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mbiadjeukarlanthony@gmail.com';
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // ------------------------------------------------------------------
+    // Validation blueprints
+    // ------------------------------------------------------------------
+    function isValidCourseDomain(domain) {
+      return domain in [
+        'Tech & Dev',
+        'Design',
+        'Data & IA',
+        'Beauté & Bien-être',
+        'Business',
+        'Soutien & Langues',
+        'Organisation'
+      ];
+    }
+
+    function isValidPracticalCourse(data) {
+      return data.keys().hasAll([
+        'title', 'domain', 'instructor', 'hoursLabel', 'learnersCount',
+        'level', 'priceEur', 'featured', 'iconKey', 'summary', 'audience',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'domain', 'instructor', 'hoursLabel', 'learnersCount',
+        'level', 'priceEur', 'featured', 'iconKey', 'summary', 'audience',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+      isValidCourseDomain(data.domain) &&
+      data.instructor is string && data.instructor.size() >= 2 && data.instructor.size() <= 100 &&
+      data.hoursLabel is string && data.hoursLabel.size() >= 1 && data.hoursLabel.size() <= 40 &&
+      data.learnersCount is number && data.learnersCount >= 0 && data.learnersCount <= 1000000 &&
+      data.level in ['Débutant', 'Intermédiaire', 'Avancé'] &&
+      data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 10000 &&
+      data.featured is bool &&
+      data.iconKey in ['code', 'palette', 'database', 'sparkles', 'briefcase', 'languages', 'compass'] &&
+      data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+      data.audience is string && data.audience.size() >= 2 && data.audience.size() <= 200 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidMentorProfile(data) {
+      return data.keys().hasAll([
+        'name', 'role', 'focusAreas', 'approach', 'availability',
+        'sessionRateEur', 'discoveryFree', 'experienceYears', 'nextSlots',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'name', 'role', 'focusAreas', 'approach', 'availability',
+        'sessionRateEur', 'discoveryFree', 'experienceYears', 'nextSlots',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+      data.role is string && data.role.size() >= 2 && data.role.size() <= 120 &&
+      isBoundedStringList(data.focusAreas, 8) &&
+      data.approach is string && data.approach.size() >= 2 && data.approach.size() <= 600 &&
+      data.availability is string && data.availability.size() >= 2 && data.availability.size() <= 120 &&
+      data.sessionRateEur is number && data.sessionRateEur >= 0 && data.sessionRateEur <= 5000 &&
+      data.discoveryFree is bool &&
+      data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80 &&
+      isBoundedStringList(data.nextSlots, 8) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidNewsItem(data) {
+      return data.keys().hasAll([
+        'category', 'title', 'morningLine', 'body', 'actionTip',
+        'publishedLabel', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'category', 'title', 'morningLine', 'body', 'actionTip',
+        'publishedLabel', 'relatedDomain', 'createdAt', 'updatedAt'
+      ]) &&
+      data.category in [
+        'Tech & IA',
+        'Beauté & Bien-être',
+        'Études & Carrière',
+        'Entrepreneuriat',
+        'Design & Création'
+      ] &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+      data.morningLine is string && data.morningLine.size() >= 2 && data.morningLine.size() <= 140 &&
+      data.body is string && data.body.size() >= 2 && data.body.size() <= 1200 &&
+      data.actionTip is string && data.actionTip.size() >= 2 && data.actionTip.size() <= 400 &&
+      data.publishedLabel is string && data.publishedLabel.size() >= 1 && data.publishedLabel.size() <= 60 &&
+      (!('relatedDomain' in data) || isValidCourseDomain(data.relatedDomain)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+        'userId', 'learnerName', 'tutorId', 'tutorName', 'tutorRole',
+        'format', 'slotLabel', 'priceEur', 'note', 'status',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'learnerName', 'tutorId', 'tutorName', 'tutorRole',
+        'format', 'slotLabel', 'priceEur', 'attachedDiagnosticSummary',
+        'note', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 100 &&
+      isValidId(data.tutorId) &&
+      data.tutorName is string && data.tutorName.size() >= 1 && data.tutorName.size() <= 100 &&
+      data.tutorRole is string && data.tutorRole.size() >= 1 && data.tutorRole.size() <= 120 &&
+      data.format in ['Découverte · 30 min', 'Accompagnement · 60 min', 'Revue projet · 45 min'] &&
+      data.slotLabel is string && data.slotLabel.size() >= 1 && data.slotLabel.size() <= 80 &&
+      data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 5000 &&
+      (!('attachedDiagnosticSummary' in data) || (data.attachedDiagnosticSummary is string && data.attachedDiagnosticSummary.size() <= 500)) &&
+      data.note is string && data.note.size() <= 800 &&
+      data.status in ['Confirmée', 'Annulée'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserMemberProfile(data, uid) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'roleLabel', 'weeklyHours',
+        'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
+        'notificationEnabled', 'notificationTime', 'notificationTopics',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'roleLabel', 'weeklyHours',
+        'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
+        'notificationEnabled', 'notificationTime', 'notificationTopics',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.uid == uid &&
+      isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 120 &&
+      data.weeklyHours is number && data.weeklyHours >= 0 && data.weeklyHours <= 168 &&
+      isBoundedStringList(data.enrolledCourseIds, 50) &&
+      isBoundedStringList(data.unlockedPackIds, 20) &&
+      data.diagnosticsCount is number && data.diagnosticsCount >= 0 && data.diagnosticsCount <= 1000 &&
+      data.notificationEnabled is bool &&
+      data.notificationTime is string && data.notificationTime.size() >= 4 && data.notificationTime.size() <= 10 &&
+      isBoundedStringList(data.notificationTopics, 10) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Public read-only catalog collections (admin-only writes)
+    // ------------------------------------------------------------------
+    match /practicalCourses/{courseId} {
+      allow get: if isValidId(courseId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(courseId)
+        && isValidPracticalCourse(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(courseId)
+        && isValidPracticalCourse(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'domain', 'instructor', 'hoursLabel', 'learnersCount',
+          'level', 'priceEur', 'featured', 'iconKey', 'summary', 'audience',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    match /mentors/{mentorId} {
+      allow get: if isValidId(mentorId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(mentorId)
+        && isValidMentorProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(mentorId)
+        && isValidMentorProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'role', 'focusAreas', 'approach', 'availability',
+          'sessionRateEur', 'discoveryFree', 'experienceYears', 'nextSlots',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(mentorId);
+    }
+
+    match /newsItems/{newsId} {
+      allow get: if isValidId(newsId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(newsId)
+        && isValidNewsItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(newsId)
+        && isValidNewsItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'title', 'morningLine', 'body', 'actionTip',
+          'publishedLabel', 'relatedDomain', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(newsId);
+    }
+
+    // ------------------------------------------------------------------
+    // Private bookings (owner or admin)
+    // ------------------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isVerifiedUser()
+        && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Confirmée'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().userId == request.auth.uid
+            && existing().status != 'Annulée'
+            && incoming().status == 'Annulée'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // ------------------------------------------------------------------
+    // Non-PII learner progress summary (owner or admin)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserMemberProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserMemberProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'roleLabel', 'weeklyHours',
+          'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
+          'notificationEnabled', 'notificationTime', 'notificationTopics',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

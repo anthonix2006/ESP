@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "PracticalCourse": {
+      "title": "PracticalCourse",
+      "description": "Formation pratique publiée dans le catalogue 100% Academy.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "Tech & Dev",
+            "Design",
+            "Data & IA",
+            "Beauté & Bien-être",
+            "Business",
+            "Soutien & Langues",
+            "Organisation"
+          ]
+        },
+        "instructor": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "hoursLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "learnersCount": { "type": "number" },
+        "level": { "type": "string", "enum": ["Débutant", "Intermédiaire", "Avancé"] },
+        "priceEur": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "iconKey": {
+          "type": "string",
+          "enum": ["code", "palette", "database", "sparkles", "briefcase", "languages", "compass"]
+        },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "audience": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "domain",
+        "instructor",
+        "hoursLabel",
+        "learnersCount",
+        "level",
+        "priceEur",
+        "featured",
+        "iconKey",
+        "summary",
+        "audience",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MentorProfile": {
+      "title": "MentorProfile",
+      "description": "Profil public d'un encadreur ou tuteur ESP (sans PII).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "focusAreas": { "type": "array" },
+        "approach": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "availability": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sessionRateEur": { "type": "number" },
+        "discoveryFree": { "type": "boolean" },
+        "experienceYears": { "type": "number" },
+        "nextSlots": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "role",
+        "focusAreas",
+        "approach",
+        "availability",
+        "sessionRateEur",
+        "discoveryFree",
+        "experienceYears",
+        "nextSlots",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NewsItem": {
+      "title": "NewsItem",
+      "description": "Actualité ou conseil pratique du matin.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "Tech & IA",
+            "Beauté & Bien-être",
+            "Études & Carrière",
+            "Entrepreneuriat",
+            "Design & Création"
+          ]
+        },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "morningLine": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "actionTip": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "publishedLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "relatedDomain": {
+          "type": "string",
+          "enum": [
+            "Tech & Dev",
+            "Design",
+            "Data & IA",
+            "Beauté & Bien-être",
+            "Business",
+            "Soutien & Langues",
+            "Organisation"
+          ]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "category",
+        "title",
+        "morningLine",
+        "body",
+        "actionTip",
+        "publishedLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TutorBooking": {
+      "title": "TutorBooking",
+      "description": "Réservation d'une séance avec un encadreur (privée entre l'utilisateur et l'admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "learnerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tutorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tutorRole": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "format": {
+          "type": "string",
+          "enum": ["Découverte · 30 min", "Accompagnement · 60 min", "Revue projet · 45 min"]
+        },
+        "slotLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "priceEur": { "type": "number" },
+        "attachedDiagnosticSummary": { "type": "string", "maxLength": 500 },
+        "note": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["Confirmée", "Annulée"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "learnerName",
+        "tutorId",
+        "tutorName",
+        "tutorRole",
+        "format",
+        "slotLabel",
+        "priceEur",
+        "note",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMemberProfile": {
+      "title": "UserMemberProfile",
+      "description": "Résumé de progression utilisateur sans données sensibles (aucun email/téléphone).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roleLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "weeklyHours": { "type": "number" },
+        "enrolledCourseIds": { "type": "array" },
+        "unlockedPackIds": { "type": "array" },
+        "diagnosticsCount": { "type": "number" },
+        "notificationEnabled": { "type": "boolean" },
+        "notificationTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "notificationTopics": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "roleLabel",
+        "weeklyHours",
+        "enrolledCourseIds",
+        "unlockedPackIds",
+        "diagnosticsCount",
+        "notificationEnabled",
+        "notificationTime",
+        "notificationTopics",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/practicalCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/PracticalCourse" },
+      "description": "Catalogue public de formations pratiques, géré uniquement par l'administrateur."
+    },
+    "/mentors/{mentorId}": {
+      "schema": { "$ref": "#/entities/MentorProfile" },
+      "description": "Annuaire public des encadreurs/tuteurs, géré uniquement par l'administrateur."
+    },
+    "/newsItems/{newsId}": {
+      "schema": { "$ref": "#/entities/NewsItem" },
+      "description": "Fil public d'actualités et conseils matinaux, géré uniquement par l'administrateur."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/TutorBooking" },
+      "description": "Réservations de séances privées : visibles uniquement par leur auteur et l'administrateur."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserMemberProfile" },
+      "description": "Profil d'inscription et préférences apprenant (sans email/téléphone), visible par son propriétaire et l'administrateur."
+    }
+  }
+}

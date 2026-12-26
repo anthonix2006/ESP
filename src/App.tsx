@@ -1,19 +1,47 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   Home,
   Compass,
   BookOpen,
   Hammer,
   Users,
-  User,
+  User as UserIcon,
 } from 'lucide-react';
-import { AppRoute, EspState, MentorProfile, TutorAccount, TutorBooking } from './types';
+import { AppRoute, CourseDomain, EspState, MentorProfile, TutorAccount, TutorBooking } from './types';
 import {
   exportEspStateJson,
   loadEspState,
   resetEspState,
   saveEspState,
 } from './services/storage';
+import {
+  auth,
+  isAdminUser,
+  signInWithGoogle,
+  signOutGoogle,
+} from './services/firebase';
+import {
+  adminCreateCourse,
+  adminCreateMentor,
+  adminCreateNews,
+  adminDeleteCourse,
+  adminDeleteMentor,
+  adminDeleteNews,
+  adminFetchAllBookings,
+  adminFetchMembers,
+  adminSeedInitialCatalog,
+  adminToggleCourseFeatured,
+  adminUpdateMentorRate,
+  cancelCloudBooking,
+  CloudBooking,
+  CloudUserMember,
+  createCloudBooking,
+  fetchPublicCatalog,
+  fetchUserBookings,
+  fetchUserMemberProfile,
+  syncUserMemberProfile,
+} from './services/espCloud';
 import { LandingView } from './views/LandingView';
 import { HomeView } from './views/HomeView';
 import { ExplorerView } from './views/ExplorerView';
@@ -21,6 +49,8 @@ import { LearnView } from './views/LearnView';
 import { BuildView } from './views/BuildView';
 import { CommunityView } from './views/CommunityView';
 import { ProfileView } from './views/ProfileView';
+import { NewsView } from './views/NewsView';
+import { AdminView } from './views/AdminView';
 import { OnboardingModal } from './views/OnboardingModal';
 import { AiCompanionDrawer } from './components/AiCompanionDrawer';
 import { BookingModal } from './components/BookingModal';
@@ -44,9 +74,10 @@ const MOBILE_TABS: { id: AppRoute; label: string; icon: typeof Home }[] = [
 
 export default function App() {
   const [state, setState] = useState<EspState>(() => loadEspState());
-  const [route, setRoute] = useState<AppRoute>(() =>
-    loadEspState().hasSeenLanding ? 'home' : 'landing',
-  );
+  const [route, setRoute] = useState<AppRoute>(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#admin') return 'admin';
+    return loadEspState().hasSeenLanding ? 'home' : 'landing';
+  });
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState<string | undefined>(undefined);
@@ -55,6 +86,153 @@ export default function App() {
   const [bookingDiagSummary, setBookingDiagSummary] = useState<string | undefined>(undefined);
   const [bookingNote, setBookingNote] = useState<string | undefined>(undefined);
   const [tutorStudioOpen, setTutorStudioOpen] = useState(false);
+  const [learnDomain, setLearnDomain] = useState<CourseDomain | null>(null);
+
+  // Firebase Auth & Cloud MVP state
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudSeeded, setCloudSeeded] = useState(true);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudBookings, setCloudBookings] = useState<CloudBooking[]>([]);
+  const [cloudMembers, setCloudMembers] = useState<CloudUserMember[]>([]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const isAdmin = isAdminUser(authUser);
+
+  const pushUserSummary = useCallback((nextState: EspState, user: User | null) => {
+    if (!user || !user.emailVerified) return;
+    void syncUserMemberProfile({
+      uid: user.uid,
+      displayName: user.displayName || nextState.profile.name,
+      roleLabel: nextState.profile.roleLabel,
+      weeklyHours: nextState.profile.weeklyHours,
+      enrolledCourseIds: nextState.enrolledCourseIds,
+      unlockedPackIds: nextState.unlockedPackIds,
+      diagnosticsCount: nextState.diagnostics.length,
+      notificationEnabled: nextState.notificationPrefs.enabled,
+      notificationTime: nextState.notificationPrefs.time,
+      notificationTopics: nextState.notificationPrefs.topics,
+    }).catch(() => undefined);
+  }, []);
+
+  const loadCatalogFromCloud = useCallback(async () => {
+    try {
+      const { courses, mentors, news } = await fetchPublicCatalog();
+      const hasAny = courses.length > 0 || mentors.length > 0 || news.length > 0;
+      setCloudSeeded(hasAny);
+      if (hasAny) {
+        setState((prev) => ({
+          ...prev,
+          practicalCourses: courses.length > 0 ? courses : prev.practicalCourses,
+          mentors: mentors.length > 0 ? mentors : prev.mentors,
+          newsItems: news.length > 0 ? news : prev.newsItems,
+        }));
+      }
+    } catch {
+      // Keep local starter catalog visible if offline or restricted
+    }
+  }, []);
+
+  const loadAdminCloudData = useCallback(async () => {
+    setCloudBusy(true);
+    setCloudError(null);
+    try {
+      const [allBookings, members] = await Promise.all([
+        adminFetchAllBookings(),
+        adminFetchMembers(),
+      ]);
+      setCloudBookings(allBookings);
+      setCloudMembers(members);
+      await loadCatalogFromCloud();
+    } catch {
+      setCloudError('Impossible de rafraîchir toutes les données depuis Firestore.');
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [loadCatalogFromCloud]);
+
+  useEffect(() => {
+    void loadCatalogFromCloud();
+  }, [loadCatalogFromCloud]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      setAuthError(null);
+      if (!user || !user.emailVerified) {
+        setCloudBookings([]);
+        setCloudMembers([]);
+        return;
+      }
+      // Sync profile & fetch user's cloud bookings
+      try {
+        const [member, myBookings] = await Promise.all([
+          fetchUserMemberProfile(user.uid),
+          fetchUserBookings(user.uid),
+        ]);
+        if (member) {
+          setState((prev) => ({
+            ...prev,
+            enrolledCourseIds:
+              member.enrolledCourseIds.length > 0
+                ? member.enrolledCourseIds
+                : prev.enrolledCourseIds,
+            unlockedPackIds:
+              member.unlockedPackIds.length > 0
+                ? member.unlockedPackIds
+                : prev.unlockedPackIds,
+            notificationPrefs: {
+              enabled: member.notificationEnabled,
+              time: member.notificationTime,
+              topics:
+                member.notificationTopics.length > 0
+                  ? member.notificationTopics
+                  : prev.notificationPrefs.topics,
+            },
+            bookings: myBookings.length > 0 ? myBookings : prev.bookings,
+          }));
+        } else {
+          pushUserSummary(stateRef.current, user);
+          if (myBookings.length > 0) {
+            setState((prev) => ({ ...prev, bookings: myBookings }));
+          }
+        }
+      } catch {
+        // Keep local data accessible
+      }
+
+      if (isAdminUser(user)) {
+        void loadAdminCloudData();
+      }
+    });
+    return () => unsub();
+  }, [loadAdminCloudData, pushUserSummary]);
+
+  const handleSignInGoogle = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch {
+      setAuthError('Connexion Google annulée ou bloquée par le navigateur.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    setAuthBusy(true);
+    try {
+      await signOutGoogle();
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
 
   const handleOpenBooking = useCallback(
     (tutor: MentorProfile, diagnosticSummary?: string, defaultNote?: string) => {
@@ -65,12 +243,22 @@ export default function App() {
     [],
   );
 
-  const handleConfirmBooking = useCallback((booking: TutorBooking) => {
-    setState((prev) => ({
-      ...prev,
-      bookings: [booking, ...prev.bookings],
-    }));
-  }, []);
+  const handleConfirmBooking = useCallback(
+    (booking: TutorBooking) => {
+      setState((prev) => ({
+        ...prev,
+        bookings: [booking, ...prev.bookings],
+      }));
+      if (authUser && authUser.emailVerified) {
+        void createCloudBooking(booking, authUser.displayName || stateRef.current.profile.name)
+          .then(() => {
+            if (isAdmin) void loadAdminCloudData();
+          })
+          .catch(() => undefined);
+      }
+    },
+    [authUser, isAdmin, loadAdminCloudData],
+  );
 
   const handleSaveTutorAccount = useCallback((account: TutorAccount) => {
     setState((prev) => {
@@ -180,13 +368,13 @@ export default function App() {
                 type="button"
                 onClick={() => navigate('profile')}
                 className={`min-h-[40px] px-3.5 py-2 text-xs md:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2 cursor-pointer border ${
-                  route === 'profile'
+                  route === 'profile' || route === 'admin'
                     ? 'bg-[#14191D] text-white border-[#14191D]'
                     : 'bg-white text-[#14191D] border-[#E2DFD7] hover:border-[#14191D]/40'
                 }`}
               >
-                <User className="w-4 h-4" />
-                <span className="hidden sm:inline">Profil</span>
+                <UserIcon className="w-4 h-4" />
+                <span className="hidden sm:inline">{authUser ? 'Compte' : 'Profil'}</span>
               </button>
             )}
           </div>
@@ -232,20 +420,24 @@ export default function App() {
             startInQuiz={startQuizTrigger}
             onQuizStarted={handleQuizStarted}
             onSaveDiagnostic={(diag) =>
-              setState((prev) => ({
-                ...prev,
-                diagnostics: [diag, ...prev.diagnostics],
-                profile: {
-                  ...prev.profile,
-                  weeklyHours: diag.context.weeklyHours,
-                  constraints: diag.context.mainConstraint || prev.profile.constraints,
-                  currentFocus: diag.context.currentAspiration || prev.profile.currentFocus,
-                  declaredCapabilities:
-                    diag.declaredCapabilities.length > 0
-                      ? diag.declaredCapabilities
-                      : prev.profile.declaredCapabilities,
-                },
-              }))
+              setState((prev) => {
+                const next: EspState = {
+                  ...prev,
+                  diagnostics: [diag, ...prev.diagnostics],
+                  profile: {
+                    ...prev.profile,
+                    weeklyHours: diag.context.weeklyHours,
+                    constraints: diag.context.mainConstraint || prev.profile.constraints,
+                    currentFocus: diag.context.currentAspiration || prev.profile.currentFocus,
+                    declaredCapabilities:
+                      diag.declaredCapabilities.length > 0
+                        ? diag.declaredCapabilities
+                        : prev.profile.declaredCapabilities,
+                  },
+                };
+                pushUserSummary(next, authUser);
+                return next;
+              })
             }
             onUpdateDiagnosticAi={(diagId, aiSynthesis) =>
               setState((prev) => ({
@@ -274,6 +466,8 @@ export default function App() {
         {route === 'learn' && (
           <LearnView
             state={state}
+            initialDomain={learnDomain}
+            onDomainConsumed={() => setLearnDomain(null)}
             onToggleLesson={(lessonId) =>
               setState((prev) => {
                 const exists = prev.learning.completedLessons.includes(lessonId);
@@ -323,12 +517,16 @@ export default function App() {
               }))
             }
             onUnlockPack={(packId) =>
-              setState((prev) => ({
-                ...prev,
-                unlockedPackIds: prev.unlockedPackIds.includes(packId)
-                  ? prev.unlockedPackIds
-                  : [...prev.unlockedPackIds, packId],
-              }))
+              setState((prev) => {
+                const next: EspState = {
+                  ...prev,
+                  unlockedPackIds: prev.unlockedPackIds.includes(packId)
+                    ? prev.unlockedPackIds
+                    : [...prev.unlockedPackIds, packId],
+                };
+                pushUserSummary(next, authUser);
+                return next;
+              })
             }
             onToggleChapter={(chapterId) =>
               setState((prev) => {
@@ -339,6 +537,19 @@ export default function App() {
                     ? prev.watchedChapterIds.filter((id) => id !== chapterId)
                     : [...prev.watchedChapterIds, chapterId],
                 };
+              })
+            }
+            onToggleEnrollCourse={(courseId) =>
+              setState((prev) => {
+                const exists = prev.enrolledCourseIds.includes(courseId);
+                const next: EspState = {
+                  ...prev,
+                  enrolledCourseIds: exists
+                    ? prev.enrolledCourseIds.filter((id) => id !== courseId)
+                    : [...prev.enrolledCourseIds, courseId],
+                };
+                pushUserSummary(next, authUser);
+                return next;
               })
             }
             onBookTutor={handleOpenBooking}
@@ -445,19 +656,46 @@ export default function App() {
           />
         )}
 
+        {route === 'news' && (
+          <NewsView
+            state={state}
+            onUpdatePrefs={(notificationPrefs) =>
+              setState((prev) => {
+                const next: EspState = { ...prev, notificationPrefs };
+                pushUserSummary(next, authUser);
+                return next;
+              })
+            }
+            onExploreDomain={(domain) => {
+              if (domain) setLearnDomain(domain);
+              navigate('learn');
+            }}
+          />
+        )}
+
         {route === 'profile' && (
           <ProfileView
             state={state}
+            authUser={authUser}
+            isAdmin={isAdmin}
+            authBusy={authBusy}
+            authError={authError}
+            onSignInGoogle={handleSignInGoogle}
+            onSignOutGoogle={handleSignOutGoogle}
             onEditOnboarding={() => setOnboardingOpen(true)}
-            onCancelBooking={(bookingId) =>
+            onCancelBooking={(bookingId) => {
               setState((prev) => ({
                 ...prev,
                 bookings: prev.bookings.map((b) =>
                   b.id === bookingId ? { ...b, status: 'Annulée' } : b,
                 ),
-              }))
-            }
+              }));
+              if (authUser && authUser.emailVerified) {
+                void cancelCloudBooking(bookingId).catch(() => undefined);
+              }
+            }}
             onOpenTutorStudio={() => setTutorStudioOpen(true)}
+            onOpenAdmin={() => navigate('admin')}
             onExportJson={() => exportEspStateJson(state)}
             onResetState={() => {
               const fresh = resetEspState();
@@ -465,6 +703,153 @@ export default function App() {
               setRoute('landing');
             }}
             onNavigate={navigate}
+          />
+        )}
+
+        {route === 'admin' && (
+          <AdminView
+            state={state}
+            authUser={authUser}
+            authReady={authReady}
+            isAdmin={isAdmin}
+            authBusy={authBusy}
+            authError={authError}
+            cloudSeeded={cloudSeeded}
+            cloudBusy={cloudBusy}
+            cloudError={cloudError}
+            cloudBookings={cloudBookings}
+            cloudMembers={cloudMembers}
+            onSignInGoogle={handleSignInGoogle}
+            onSignOutGoogle={handleSignOutGoogle}
+            onSeedCatalog={async () => {
+              setCloudBusy(true);
+              setCloudError(null);
+              try {
+                await adminSeedInitialCatalog(
+                  state.practicalCourses,
+                  state.mentors,
+                  state.newsItems,
+                );
+                setCloudSeeded(true);
+                await loadAdminCloudData();
+              } catch {
+                setCloudError('Échec de la publication initiale du catalogue.');
+              } finally {
+                setCloudBusy(false);
+              }
+            }}
+            onRefreshAdminData={loadAdminCloudData}
+            onBack={() => navigate('profile')}
+            onAddCourse={async (course) => {
+              setCloudBusy(true);
+              setCloudError(null);
+              try {
+                await adminCreateCourse(course);
+                setState((prev) => ({
+                  ...prev,
+                  practicalCourses: [course, ...prev.practicalCourses],
+                }));
+                setCloudSeeded(true);
+              } catch {
+                setCloudError('Impossible d’enregistrer cette formation dans Firestore.');
+              } finally {
+                setCloudBusy(false);
+              }
+            }}
+            onToggleCourseFeatured={async (id) => {
+              const target = state.practicalCourses.find((c) => c.id === id);
+              if (!target) return;
+              try {
+                await adminToggleCourseFeatured(id, !target.featured);
+                setState((prev) => ({
+                  ...prev,
+                  practicalCourses: prev.practicalCourses.map((c) =>
+                    c.id === id ? { ...c, featured: !c.featured } : c,
+                  ),
+                }));
+              } catch {
+                setCloudError('Impossible de modifier le statut À la une.');
+              }
+            }}
+            onDeleteCourse={async (id) => {
+              try {
+                await adminDeleteCourse(id);
+                setState((prev) => ({
+                  ...prev,
+                  practicalCourses: prev.practicalCourses.filter((c) => c.id !== id),
+                  enrolledCourseIds: prev.enrolledCourseIds.filter((cid) => cid !== id),
+                }));
+              } catch {
+                setCloudError('Impossible de supprimer cette formation.');
+              }
+            }}
+            onAddTutor={async (tutor) => {
+              setCloudBusy(true);
+              setCloudError(null);
+              try {
+                await adminCreateMentor(tutor);
+                setState((prev) => ({
+                  ...prev,
+                  mentors: [tutor, ...prev.mentors],
+                }));
+                setCloudSeeded(true);
+              } catch {
+                setCloudError('Impossible d’ajouter ce profil encadreur.');
+              } finally {
+                setCloudBusy(false);
+              }
+            }}
+            onDeleteTutor={async (id) => {
+              try {
+                await adminDeleteMentor(id);
+                setState((prev) => ({
+                  ...prev,
+                  mentors: prev.mentors.filter((m) => m.id !== id),
+                }));
+              } catch {
+                setCloudError('Impossible de supprimer ce profil encadreur.');
+              }
+            }}
+            onUpdateTutorRate={async (id, rate) => {
+              setState((prev) => ({
+                ...prev,
+                mentors: prev.mentors.map((m) =>
+                  m.id === id ? { ...m, sessionRateEur: rate } : m,
+                ),
+              }));
+              try {
+                await adminUpdateMentorRate(id, rate);
+              } catch {
+                setCloudError('Impossible de mettre à jour ce tarif.');
+              }
+            }}
+            onAddNews={async (item) => {
+              setCloudBusy(true);
+              setCloudError(null);
+              try {
+                await adminCreateNews(item);
+                setState((prev) => ({
+                  ...prev,
+                  newsItems: [item, ...prev.newsItems],
+                }));
+                setCloudSeeded(true);
+              } catch {
+                setCloudError('Impossible de publier cette actualité.');
+              } finally {
+                setCloudBusy(false);
+              }
+            }}
+            onDeleteNews={async (id) => {
+              try {
+                await adminDeleteNews(id);
+                setState((prev) => ({
+                  ...prev,
+                  newsItems: prev.newsItems.filter((n) => n.id !== id),
+                }));
+              } catch {
+                setCloudError('Impossible de supprimer cette actualité.');
+              }
+            }}
           />
         )}
       </main>
@@ -496,6 +881,20 @@ export default function App() {
               className="hover:text-[#14191D] cursor-pointer"
             >
               100% Academy
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('news')}
+              className="hover:text-[#14191D] cursor-pointer"
+            >
+              Actualités
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('admin')}
+              className="hover:text-[#14191D] cursor-pointer"
+            >
+              {isAdmin ? 'Administration' : 'Accès Admin'}
             </button>
             <button
               type="button"
@@ -554,7 +953,11 @@ export default function App() {
         initialProfile={state.profile}
         onClose={() => setOnboardingOpen(false)}
         onComplete={(updated, goToDiagnostic) => {
-          setState((prev) => ({ ...prev, profile: updated, hasSeenLanding: true }));
+          setState((prev) => {
+            const next: EspState = { ...prev, profile: updated, hasSeenLanding: true };
+            pushUserSummary(next, authUser);
+            return next;
+          });
           setOnboardingOpen(false);
           if (goToDiagnostic) {
             handleOpenDiagnostic();

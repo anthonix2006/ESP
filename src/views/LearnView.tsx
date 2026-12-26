@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,17 +10,37 @@ import {
   Lock,
   Calendar,
   UserPlus,
+  Code2,
+  Palette,
+  Database,
+  Sparkles,
+  Briefcase,
+  Languages,
+  Users,
+  Clock,
 } from 'lucide-react';
-import { CourseModule, EspPillar, EspState, MentorProfile, VideoPack } from '../types';
+import {
+  CourseDomain,
+  CourseModule,
+  EspPillar,
+  EspState,
+  MentorProfile,
+  PracticalCourse,
+  VideoPack,
+} from '../types';
 import { COURSE_MODULES, ESP_IMAGES, VIDEO_PACKS } from '../data/espData';
 import { MediaImage } from '../components/MediaImage';
+import { PWAInstallCard } from '../components/PWAInstallCard';
 
 interface LearnViewProps {
   state: EspState;
+  initialDomain?: CourseDomain | null;
+  onDomainConsumed?: () => void;
   onToggleLesson: (lessonId: string) => void;
   onToggleExercise: (exerciseId: string) => void;
   onMarkCheckPassed: (moduleId: string) => void;
   onSaveNote: (moduleId: string, text: string) => void;
+  onToggleEnrollCourse: (courseId: string) => void;
   onUnlockPack: (packId: string) => void;
   onToggleChapter: (chapterId: string) => void;
   onBookTutor: (tutor: MentorProfile, diagnosticSummary?: string, defaultNote?: string) => void;
@@ -34,24 +54,99 @@ const PILLAR_LABELS: Record<EspPillar, string> = {
   creer: 'Apprendre à créer',
 };
 
+const ALL_DOMAINS: CourseDomain[] = [
+  'Tech & Dev',
+  'Design',
+  'Data & IA',
+  'Beauté & Bien-être',
+  'Business',
+  'Soutien & Langues',
+  'Organisation',
+];
+
+function CourseIcon({ iconKey }: { iconKey: PracticalCourse['iconKey'] }) {
+  const cls = 'w-6 h-6 stroke-[1.75]';
+  switch (iconKey) {
+    case 'code':
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#ECEAF9] text-[#4C3FB5] flex items-center justify-center">
+          <Code2 className={cls} />
+        </div>
+      );
+    case 'palette':
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#FBECEB] text-[#B84A4A] flex items-center justify-center">
+          <Palette className={cls} />
+        </div>
+      );
+    case 'database':
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#E6F4F1] text-[#1C5D4E] flex items-center justify-center">
+          <Database className={cls} />
+        </div>
+      );
+    case 'sparkles':
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#F9F0E4] text-[#9A6324] flex items-center justify-center">
+          <Sparkles className={cls} />
+        </div>
+      );
+    case 'briefcase':
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#E8EFF5] text-[#244F6B] flex items-center justify-center">
+          <Briefcase className={cls} />
+        </div>
+      );
+    case 'languages':
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#EEF2EA] text-[#3F6230] flex items-center justify-center">
+          <Languages className={cls} />
+        </div>
+      );
+    default:
+      return (
+        <div className="w-12 h-12 rounded-xl bg-[#EFEDE7] text-[#14191D] flex items-center justify-center">
+          <Compass className={cls} />
+        </div>
+      );
+  }
+}
+
 export function LearnView({
   state,
+  initialDomain,
+  onDomainConsumed,
   onToggleLesson,
   onToggleExercise,
   onMarkCheckPassed,
   onSaveNote,
+  onToggleEnrollCourse,
   onUnlockPack,
   onToggleChapter,
   onBookTutor,
   onOpenTutorStudio,
   onOpenAi,
 }: LearnViewProps) {
-  const [sectionTab, setSectionTab] = useState<'courses' | 'packs' | 'tutors'>('packs');
+  const [sectionTab, setSectionTab] = useState<'catalog' | 'packs' | 'courses' | 'tutors'>('catalog');
+  const [domainFilter, setDomainFilter] = useState<'Tous' | CourseDomain>('Tous');
   const [filter, setFilter] = useState<'all' | EspPillar>('all');
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (initialDomain) {
+      setSectionTab('catalog');
+      setDomainFilter(initialDomain);
+      onDomainConsumed?.();
+    }
+  }, [initialDomain, onDomainConsumed]);
+
+  const visiblePracticalCourses =
+    domainFilter === 'Tous'
+      ? state.practicalCourses
+      : state.practicalCourses.filter((c) => c.domain === domainFilter);
 
   const visibleModules =
     filter === 'all'
@@ -96,7 +191,7 @@ export function LearnView({
           }}
           className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-[#4D5760] hover:text-[#14191D] cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4" /> Retour aux formations
+          <ArrowLeft className="w-4 h-4" /> Retour aux parcours
         </button>
 
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 md:p-8 space-y-5">
@@ -117,23 +212,6 @@ export function LearnView({
           <p className="text-[15px] text-[#4D5760] leading-relaxed">
             {activeModule.objective}
           </p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-5 border-t border-[#E2DFD7] text-sm">
-            <div>
-              <div className="font-medium text-[#14191D] mb-1">
-                Pourquoi apprendre ceci ?
-              </div>
-              <p className="text-[#4D5760] leading-relaxed">{activeModule.whyLearn}</p>
-            </div>
-            <div>
-              <div className="font-medium text-[#14191D] mb-1">
-                Comment le mobiliser ?
-              </div>
-              <p className="text-[#4D5760] leading-relaxed">
-                {activeModule.howToMobilize}
-              </p>
-            </div>
-          </div>
 
           <div className="flex flex-wrap gap-3">
             <button
@@ -168,9 +246,6 @@ export function LearnView({
         </div>
 
         <section className="space-y-4">
-          <h2 className="font-display text-2xl font-medium text-[#14191D]">
-            Contenus structurés
-          </h2>
           {activeModule.lessons.map((lesson, idx) => {
             const done = state.learning.completedLessons.includes(lesson.id);
             return (
@@ -207,16 +282,6 @@ export function LearnView({
                 <p className="text-[15px] text-[#4D5760] leading-relaxed">
                   {lesson.content}
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-[#E2DFD7] text-xs text-[#4D5760]">
-                  <div>
-                    <span className="font-semibold text-[#14191D]">Intérêt : </span>
-                    {lesson.whyItMatters}
-                  </div>
-                  <div>
-                    <span className="font-semibold text-[#14191D]">Application : </span>
-                    {lesson.howToApply}
-                  </div>
-                </div>
               </article>
             );
           })}
@@ -230,9 +295,6 @@ export function LearnView({
             <p className="text-sm text-[#4D5760] leading-relaxed">
               {activeModule.exercise.prompt}
             </p>
-            <div className="text-xs text-[#6C757D]">
-              Livrable attendu : {activeModule.exercise.deliverable}
-            </div>
             <button
               type="button"
               onClick={() => onToggleExercise(activeModule.exercise.id)}
@@ -242,26 +304,19 @@ export function LearnView({
                   : 'bg-[#F7F6F2] text-[#14191D] border-[#E2DFD7] hover:border-[#1C5D4E]'
               }`}
             >
-              {exerciseDone ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4" /> Exercice réalisé
-                </>
-              ) : (
-                <>Marquer l’exercice comme réalisé</>
-              )}
+              {exerciseDone ? 'Exercice réalisé' : 'Marquer comme réalisé'}
             </button>
           </div>
-
           <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-3">
             <h3 className="font-display text-xl font-medium text-[#14191D]">
               Notes personnelles
             </h3>
             <textarea
-              rows={5}
+              rows={4}
               value={noteText}
               onChange={(e) => onSaveNote(activeModule.id, e.target.value)}
-              placeholder="Notez vos reformulations, questions ouvertes ou idées d’application…"
-              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm text-[#14191D] focus:outline-none focus:border-[#1C5D4E]"
+              placeholder="Notez vos reformulations ou questions…"
+              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
             />
           </div>
         </section>
@@ -282,19 +337,15 @@ export function LearnView({
             {activeModule.checkQuestion.options.map((opt, idx) => {
               const isPicked = selectedAnswer === idx;
               const isRight = idx === activeModule.checkQuestion.correctIndex;
-              let style =
-                'bg-[#F7F6F2] border-[#E2DFD7] text-[#14191D] hover:border-[#14191D]/30';
-              if (isPicked && isRight) {
-                style = 'bg-[#E6EFEC] border-[#1C5D4E] text-[#14191D]';
-              } else if (isPicked && !isRight) {
-                style = 'bg-[#FDF4F3] border-[#C97B70] text-[#7D2E24]';
-              }
+              let style = 'bg-[#F7F6F2] border-[#E2DFD7] text-[#14191D]';
+              if (isPicked && isRight) style = 'bg-[#E6EFEC] border-[#1C5D4E] text-[#14191D]';
+              else if (isPicked && !isRight) style = 'bg-[#FDF4F3] border-[#C97B70] text-[#7D2E24]';
               return (
                 <button
                   key={opt}
                   type="button"
                   onClick={() => handleAnswer(idx)}
-                  className={`w-full text-left min-h-[44px] px-4 py-3 rounded-xl border text-sm transition-colors cursor-pointer ${style}`}
+                  className={`w-full text-left min-h-[44px] px-4 py-3 rounded-xl border text-sm cursor-pointer ${style}`}
                 >
                   {opt}
                 </button>
@@ -311,7 +362,7 @@ export function LearnView({
     );
   }
 
-  // Video Pack detail viewer
+  // Video Pack viewer
   if (activePack) {
     const unlocked = state.unlockedPackIds.includes(activePack.id);
     const instructorTutor =
@@ -337,7 +388,6 @@ export function LearnView({
         </button>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Video Stage */}
           <div className="lg:col-span-7 space-y-5">
             <div className="relative aspect-[16/10] rounded-2xl overflow-hidden border border-[#E2DFD7] bg-[#14191D]">
               <MediaImage
@@ -353,11 +403,7 @@ export function LearnView({
                 </div>
                 <div className="space-y-3">
                   <div className="inline-flex items-center gap-2 text-xs text-white/85">
-                    {unlocked ? (
-                      <Play className="w-4 h-4 fill-white" />
-                    ) : (
-                      <Lock className="w-4 h-4" />
-                    )}
+                    {unlocked ? <Play className="w-4 h-4 fill-white" /> : <Lock className="w-4 h-4" />}
                     <span>
                       {unlocked
                         ? `Chapitre actif · ${currentChapter.format} (${currentChapter.duration})`
@@ -408,13 +454,8 @@ export function LearnView({
                   <li key={o}>{o}</li>
                 ))}
               </ul>
-              <div className="pt-4 border-t border-[#E2DFD7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-xs text-[#6C757D]">
-                  Encadré par{' '}
-                  <span className="font-medium text-[#14191D]">{activePack.instructor}</span> ·{' '}
-                  {activePack.instructorRole}
-                </div>
-                {instructorTutor && (
+              {instructorTutor && (
+                <div className="pt-4 border-t border-[#E2DFD7] flex justify-end">
                   <button
                     type="button"
                     onClick={() =>
@@ -424,23 +465,22 @@ export function LearnView({
                         `Question ou accompagnement sur le pack : ${activePack.title}`,
                       )
                     }
-                    className="min-h-[40px] px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] rounded-lg text-xs font-medium text-[#14191D] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] rounded-lg text-xs font-medium text-[#14191D] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Calendar className="w-3.5 h-3.5 text-[#1C5D4E]" />
                     Réserver avec {activePack.instructor.split(' ')[0]}
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Right Deck: Unlock & Chapter List */}
           <div className="lg:col-span-5 space-y-5">
             {!unlocked && (
               <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4">
                 <div className="flex items-baseline justify-between gap-2">
                   <div>
-                    <div className="text-xs text-[#6C757D]">Accès complet au pack</div>
+                    <div className="text-xs text-[#6C757D]">Accès complet</div>
                     <div className="font-mono text-3xl font-medium text-[#14191D] tabular-nums mt-0.5">
                       {activePack.priceEur} €
                     </div>
@@ -454,21 +494,16 @@ export function LearnView({
                 <button
                   type="button"
                   onClick={() => onUnlockPack(activePack.id)}
-                  className="w-full min-h-[46px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+                  className="w-full min-h-[46px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg cursor-pointer"
                 >
                   Débloquer ce pack vidéo
                 </button>
-                <p className="text-xs text-[#6C757D] leading-relaxed">
-                  Déblocage immédiat dans cet espace de démonstration (le paiement en ligne sécurisé sera branché en production).
-                </p>
               </div>
             )}
 
             <div className="bg-white border border-[#E2DFD7] rounded-2xl overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E2DFD7] flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[#14191D]">
-                  Programme du pack
-                </h3>
+                <h3 className="text-sm font-semibold text-[#14191D]">Programme du pack</h3>
                 <span className="text-xs text-[#6C757D] tabular-nums">
                   {activePack.chapters.length} chapitres
                 </span>
@@ -483,7 +518,7 @@ export function LearnView({
                       type="button"
                       disabled={!unlocked && idx > 0}
                       onClick={() => setActiveChapterId(ch.id)}
-                      className={`w-full text-left px-5 py-4 flex items-start gap-3 transition-colors ${
+                      className={`w-full text-left px-5 py-4 flex items-start gap-3 ${
                         isCurrent ? 'bg-[#E6EFEC]/50' : 'hover:bg-[#F7F6F2]'
                       } ${!unlocked && idx > 0 ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                     >
@@ -526,20 +561,21 @@ export function LearnView({
             Se développer · Apprendre (100% Academy)
           </p>
           <h1 className="font-display text-3xl md:text-4xl font-medium text-[#14191D]">
-            Formations en ligne, packs vidéo & encadreurs
+            Formations pratiques, packs vidéo & encadreurs
           </h1>
         </div>
         <div className="inline-flex items-center gap-1 p-1 bg-[#EFEDE7] rounded-lg self-start lg:self-auto overflow-x-auto no-scrollbar max-w-full">
           {[
+            { id: 'catalog' as const, label: 'Formations' },
             { id: 'packs' as const, label: 'Packs vidéo' },
-            { id: 'courses' as const, label: 'Parcours guidés' },
+            { id: 'courses' as const, label: 'Méthode ESP' },
             { id: 'tutors' as const, label: 'Encadreurs' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setSectionTab(tab.id)}
-              className={`min-h-[40px] px-4 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[40px] px-3.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 sectionTab === tab.id
                   ? 'bg-white text-[#14191D] shadow-sm'
                   : 'text-[#4D5760] hover:text-[#14191D]'
@@ -551,8 +587,117 @@ export function LearnView({
         </div>
       </div>
 
-      {/* Pillar filter row for Packs & Courses */}
-      {sectionTab !== 'tutors' && (
+      {/* PRACTICAL COURSES CATALOG (inspired by screenshot, diverse domains) */}
+      {sectionTab === 'catalog' && (
+        <div className="space-y-6">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            {(['Tous', ...ALL_DOMAINS] as const).map((dom) => (
+              <button
+                key={dom}
+                type="button"
+                onClick={() => setDomainFilter(dom)}
+                className={`min-h-[40px] px-3.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  domainFilter === dom
+                    ? 'bg-[#14191D] text-white border-[#14191D]'
+                    : 'bg-white text-[#4D5760] border-[#E2DFD7] hover:text-[#14191D]'
+                }`}
+              >
+                {dom}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {visiblePracticalCourses.map((course) => {
+              const enrolled = state.enrolledCourseIds.includes(course.id);
+              const matchingTutor =
+                state.mentors.find((m) =>
+                  m.name.toLowerCase().includes(course.instructor.split(' ')[0].toLowerCase()),
+                ) ?? state.mentors[0];
+
+              return (
+                <article
+                  key={course.id}
+                  className={`bg-white rounded-2xl p-6 flex flex-col items-center text-center justify-between gap-5 border transition-colors ${
+                    course.featured
+                      ? 'border-[#1C5D4E]/45 border-t-[3px] border-t-[#1C5D4E]'
+                      : 'border-[#E2DFD7]'
+                  }`}
+                >
+                  <div className="flex flex-col items-center gap-3 w-full">
+                    <CourseIcon iconKey={course.iconKey} />
+
+                    <div className="text-xs text-[#1C5D4E] font-medium">
+                      {course.featured ? 'À la une · ' : ''}
+                      {course.domain}
+                    </div>
+
+                    <h2 className="font-display text-xl font-medium text-[#14191D] leading-snug">
+                      {course.title}
+                    </h2>
+
+                    <p className="text-xs text-[#6C757D]">
+                      par {course.instructor} · {course.level}
+                    </p>
+
+                    <p className="text-sm text-[#4D5760] leading-relaxed">
+                      {course.summary}
+                    </p>
+
+                    <div className="flex items-center justify-center gap-4 text-xs text-[#6C757D] pt-1 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5" />
+                        {course.learnersCount.toLocaleString('fr-FR')}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" />
+                        {course.hoursLabel}
+                      </span>
+                      <span className="font-mono font-medium text-[#14191D]">
+                        {course.priceEur === 0 ? 'Gratuit' : `${course.priceEur} €`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="w-full space-y-2 pt-4 border-t border-[#E2DFD7]">
+                    <button
+                      type="button"
+                      onClick={() => onToggleEnrollCourse(course.id)}
+                      className={`min-h-[44px] w-full rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                        enrolled
+                          ? 'bg-[#E6EFEC] text-[#1C5D4E] border border-[#1C5D4E]/30'
+                          : 'bg-[#1C5D4E] hover:bg-[#15483C] text-white'
+                      }`}
+                    >
+                      {enrolled ? 'Inscrit · Voir plus tard' : 'S’inscrire'}
+                    </button>
+                    {matchingTutor && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onBookTutor(
+                            matchingTutor,
+                            undefined,
+                            `Soutien personnalisé sur : ${course.title}`,
+                          )
+                        }
+                        className="min-h-[40px] w-full text-xs font-medium text-[#4D5760] hover:text-[#1C5D4E] cursor-pointer"
+                      >
+                        Réserver une séance avec un formateur
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <PWAInstallCard />
+        </div>
+      )}
+
+      {/* Pillar filter row for Packs & Méthode */}
+      {(sectionTab === 'packs' || sectionTab === 'courses') && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {[
             { id: 'all' as const, label: 'Tous les piliers' },
@@ -645,7 +790,7 @@ export function LearnView({
         </div>
       )}
 
-      {/* PARCOURS GUIDÉS (MODULES) */}
+      {/* MÉTHODE ESP (PARCOURS GUIDÉS) */}
       {sectionTab === 'courses' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {visibleModules.map((mod) => {
@@ -659,12 +804,11 @@ export function LearnView({
                 className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-5"
               >
                 <div className="space-y-3">
-                  <div className="text-xs text-[#6C757D] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <div className="text-xs text-[#6C757D]">
                     <span className="text-[#1C5D4E] font-medium">
                       {PILLAR_LABELS[mod.pillar]}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{mod.durationLabel}</span>
+                    </span>{' '}
+                    · {mod.durationLabel}
                   </div>
                   <h2 className="font-display text-xl font-medium text-[#14191D] leading-snug">
                     {mod.title}
@@ -672,11 +816,7 @@ export function LearnView({
                   <p className="text-sm text-[#4D5760] leading-relaxed">
                     {mod.objective}
                   </p>
-                  <div className="text-xs text-[#6C757D] pt-1">
-                    Compétences : {mod.skills.join(' · ')}
-                  </div>
                 </div>
-
                 <div className="space-y-3 pt-4 border-t border-[#E2DFD7]">
                   <div className="flex items-center justify-between text-xs text-[#6C757D] tabular-nums">
                     <span>
@@ -694,7 +834,7 @@ export function LearnView({
                   <button
                     type="button"
                     onClick={() => setSelectedModuleId(mod.id)}
-                    className="min-h-[44px] w-full flex items-center justify-between px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] rounded-lg text-sm font-medium text-[#14191D] cursor-pointer transition-colors"
+                    className="min-h-[44px] w-full flex items-center justify-between px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] rounded-lg text-sm font-medium text-[#14191D] cursor-pointer"
                   >
                     <span>{doneLessons > 0 ? 'Continuer' : 'Ouvrir le module'}</span>
                     <ArrowRight className="w-4 h-4 text-[#1C5D4E]" />
@@ -770,7 +910,7 @@ export function LearnView({
                 <button
                   type="button"
                   onClick={() => onBookTutor(tutor)}
-                  className="min-h-[44px] w-full px-4 py-2.5 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[44px] w-full px-4 py-2.5 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Calendar className="w-4 h-4" />
                   Réserver une séance
