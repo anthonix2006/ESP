@@ -30,6 +30,7 @@ import {
 } from '../types';
 import { CloudBooking, CloudUserMember } from '../services/espCloud';
 import { PERSONA_OPTIONS, safeExternalUrl } from '../utils/personalization';
+import { generateUniqueId } from '../utils/id';
 import {
   formatFcfa,
   getPaymentMethodMeta,
@@ -548,7 +549,7 @@ export function AdminView({
     if (!cTitle.trim() || !cInstructor.trim()) return;
     const validVideo = safeExternalUrl(cVideoUrl) ?? undefined;
     onAddCourse({
-      id: `pc-${Date.now()}`,
+      id: generateUniqueId('pc'),
       title: cTitle.trim(),
       domain: cDomain,
       instructor: cInstructor.trim(),
@@ -580,7 +581,7 @@ export function AdminView({
       .filter(Boolean);
     const finalOutcomes =
       outcomes.length > 0 ? outcomes : ['Comprendre les bases essentielles', 'Passer à la pratique'];
-    const id = `pack-${Date.now()}`;
+    const id = generateUniqueId('pack');
     onAddPack({
       id,
       title: pTitle.trim(),
@@ -617,7 +618,7 @@ export function AdminView({
     e.preventDefault();
     if (!tName.trim() || !tRole.trim()) return;
     onAddTutor({
-      id: `mentor-admin-${Date.now()}`,
+      id: generateUniqueId('mentor-admin'),
       name: tName.trim(),
       role: tRole.trim(),
       focusAreas: tFocus
@@ -644,7 +645,7 @@ export function AdminView({
     e.preventDefault();
     if (!nTitle.trim() || !nBody.trim()) return;
     onAddNews({
-      id: `news-${Date.now()}`,
+      id: generateUniqueId('news'),
       category: nCat,
       title: nTitle.trim(),
       morningLine: `Conseil du matin · ${nCat}`,

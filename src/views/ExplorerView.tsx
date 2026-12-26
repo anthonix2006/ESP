@@ -100,10 +100,13 @@ export function ExplorerView({
   const handleRequestAiSynthesis = async (diag: SynapterDiagnostic) => {
     setAiLoading(true);
     setAiError(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
     try {
       const response = await fetch('/api/ai/diagnostic-synthesis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           diagnostic: {
             situationLabel: diag.situationLabel,
@@ -121,17 +124,32 @@ export function ExplorerView({
           },
         }),
       });
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+      } catch {
+        data = {};
+      }
       if (!response.ok) {
-        throw new Error(data?.error || 'Impossible de générer la synthèse IA.');
+        throw new Error(
+          typeof data?.error === 'string' && data.error
+            ? data.error
+            : 'Service de synthèse IA temporairement indisponible. Merci de réessayer.',
+        );
       }
       onUpdateDiagnosticAi(diag.id, {
-        ...data,
+        ...(data as unknown as NonNullable<SynapterDiagnostic['aiSynthesis']>),
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Erreur lors de la synthèse IA.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setAiError('La synthèse a pris trop de temps. Vérifiez votre connexion et réessayez.');
+      } else {
+        setAiError(err instanceof Error ? err.message : 'Erreur lors de la synthèse IA.');
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setAiLoading(false);
     }
   };

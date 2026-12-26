@@ -32,6 +32,7 @@ import {
 } from './firebase';
 import { safeExternalUrl } from '../utils/personalization';
 import { toEurApproxFromFcfa } from '../utils/currency';
+import { generateUniqueId } from '../utils/id';
 
 export interface CloudUserMember {
   uid: string;
@@ -54,24 +55,66 @@ export interface CloudBooking extends TutorBooking {
   learnerName?: string;
 }
 
-const cleanId = (raw: string) =>
-  raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120) || `id-${Date.now()}`;
-
-const clampStr = (s: string, max: number) => s.trim().slice(0, max);
-
-// ------------------------------------------------------------------
-// Public catalog reads
-// ------------------------------------------------------------------
-export async function fetchPublicCatalog(): Promise<{
+export interface PublicCatalogResult {
   courses: PracticalCourse[];
   videoPacks: VideoPack[];
   mentors: MentorProfile[];
   news: NewsItem[];
-}> {
-  const [coursesSnap, packsSnap, mentorsSnap, newsSnap] = await Promise.all([
-    getDocs(query(collection(db, 'practicalCourses'), limit(60))).catch((err) =>
-      handleFirestoreError(err, OperationType.LIST, 'practicalCourses'),
-    ),
+}
+
+const cleanId = (raw: string) =>
+  raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120) || generateUniqueId('id');
+
+const clampStr = (s: string, max: number) => s.trim().slice(0, max);
+
+// Friendly French message mapper for Firestore errors (quota, offline, permissions)
+export function classifyCloudError(err: unknown, fallbackMessage: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+  if (lower.includes('resource-exhausted') || lower.includes('quota exceeded')) {
+    return 'Le quota quotidien de la base de données est temporairement atteint. Vos données restent enregistrées localement ; réessayez plus tard.';
+  }
+  if (
+    lower.includes('unavailable') ||
+    lower.includes('offline') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch')
+  ) {
+    return 'Connexion réseau instable ou indisponible. L’application continue de fonctionner en mode local en attendant le retour du réseau.';
+  }
+  if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
+    return 'Accès refusé pour cette action. Vérifiez que vous êtes bien connecté avec votre compte Google.';
+  }
+  return fallbackMessage;
+}
+
+// ------------------------------------------------------------------
+// Public catalog reads (with 60s TTL cache + in-flight deduplication)
+// ------------------------------------------------------------------
+const CATALOG_TTL_MS = 60_000;
+let cachedCatalog: { data: PublicCatalogResult; fetchedAt: number } | null = null;
+let inFlightCatalogPromise: Promise<PublicCatalogResult> | null = null;
+
+export function invalidateCatalogCache(): void {
+  cachedCatalog = null;
+}
+
+export async function fetchPublicCatalog(options?: {
+  forceRefresh?: boolean;
+}): Promise<PublicCatalogResult> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+  if (!forceRefresh && cachedCatalog && Date.now() - cachedCatalog.fetchedAt < CATALOG_TTL_MS) {
+    return cachedCatalog.data;
+  }
+  if (!forceRefresh && inFlightCatalogPromise) {
+    return inFlightCatalogPromise;
+  }
+
+  const promise = (async (): Promise<PublicCatalogResult> => {
+    const [coursesSnap, packsSnap, mentorsSnap, newsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'practicalCourses'), limit(60))).catch((err) =>
+        handleFirestoreError(err, OperationType.LIST, 'practicalCourses'),
+      ),
     getDocs(query(collection(db, 'videoPacks'), limit(40))).catch((err) =>
       handleFirestoreError(err, OperationType.LIST, 'videoPacks'),
     ),
@@ -173,7 +216,21 @@ export async function fetchPublicCatalog(): Promise<{
     };
   });
 
-  return { courses, videoPacks, mentors, news };
+    const result = { courses, videoPacks, mentors, news };
+    cachedCatalog = { data: result, fetchedAt: Date.now() };
+    return result;
+  })();
+
+  if (!forceRefresh) {
+    inFlightCatalogPromise = promise;
+  }
+  try {
+    return await promise;
+  } finally {
+    if (inFlightCatalogPromise === promise) {
+      inFlightCatalogPromise = null;
+    }
+  }
 }
 
 // ------------------------------------------------------------------
@@ -207,6 +264,7 @@ export async function adminCreateCourse(course: PracticalCourse): Promise<void> 
       payload.targetPersonas = course.targetPersonas.slice(0, 6);
     }
     await setDoc(doc(db, 'practicalCourses', id), payload);
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -220,6 +278,7 @@ export async function adminToggleCourseFeatured(idRaw: string, featured: boolean
       featured: Boolean(featured),
       updatedAt: serverTimestamp(),
     });
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -238,6 +297,7 @@ export async function adminUpdateCoursePrice(
       priceEur: Math.max(0, Math.min(10000, toEurApproxFromFcfa(safeFcfa))),
       updatedAt: serverTimestamp(),
     });
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -248,6 +308,7 @@ export async function adminDeleteCourse(idRaw: string): Promise<void> {
   const path = `practicalCourses/${id}`;
   try {
     await deleteDoc(doc(db, 'practicalCourses', id));
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -284,6 +345,7 @@ export async function adminCreateVideoPack(pack: VideoPack): Promise<void> {
       payload.targetPersonas = pack.targetPersonas.slice(0, 6);
     }
     await setDoc(doc(db, 'videoPacks', id), payload);
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -302,6 +364,7 @@ export async function adminUpdateVideoPackPrice(
       priceEur: Math.max(0, Math.min(10000, toEurApproxFromFcfa(safeFcfa))),
       updatedAt: serverTimestamp(),
     });
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -312,6 +375,7 @@ export async function adminDeleteVideoPack(idRaw: string): Promise<void> {
   const path = `videoPacks/${id}`;
   try {
     await deleteDoc(doc(db, 'videoPacks', id));
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -340,6 +404,7 @@ export async function adminCreateMentor(mentor: MentorProfile): Promise<void> {
       payload.sessionRateFcfa = Math.max(0, Math.min(2500000, Math.round(mentor.sessionRateFcfa)));
     }
     await setDoc(doc(db, 'mentors', id), payload);
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -355,6 +420,7 @@ export async function adminUpdateMentorRate(idRaw: string, rateFcfa: number): Pr
       sessionRateEur: Math.max(0, Math.min(5000, toEurApproxFromFcfa(safeFcfa))),
       updatedAt: serverTimestamp(),
     });
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -365,6 +431,7 @@ export async function adminDeleteMentor(idRaw: string): Promise<void> {
   const path = `mentors/${id}`;
   try {
     await deleteDoc(doc(db, 'mentors', id));
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -389,6 +456,7 @@ export async function adminCreateNews(item: NewsItem): Promise<void> {
       payload.targetPersonas = item.targetPersonas.slice(0, 6);
     }
     await setDoc(doc(db, 'newsItems', id), payload);
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -399,6 +467,7 @@ export async function adminDeleteNews(idRaw: string): Promise<void> {
   const path = `newsItems/${id}`;
   try {
     await deleteDoc(doc(db, 'newsItems', id));
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -506,6 +575,7 @@ export async function adminSeedInitialCatalog(
       batch.set(doc(db, 'newsItems', id), payload);
     });
     await batch.commit();
+    invalidateCatalogCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'catalog-seed');
   }
@@ -644,44 +714,92 @@ export async function adminFetchAllBookings(): Promise<CloudBooking[]> {
 
 // ------------------------------------------------------------------
 // Non-PII learner member profile sync (owner or admin)
+// Serialized per UID + skips duplicate payloads to avoid races and excess writes
 // ------------------------------------------------------------------
+const knownExistingUserUids = new Set<string>();
+const lastSyncedMemberHash = new Map<string, string>();
+const syncQueueByUid = new Map<string, Promise<void>>();
+
 export async function syncUserMemberProfile(member: CloudUserMember): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid || uid !== member.uid) return;
-  const path = `users/${uid}`;
+
+  const normalizedPayload = {
+    displayName: clampStr(member.displayName || 'Apprenant ESP', 100),
+    roleLabel: clampStr(member.roleLabel || 'Explorateur ESP', 120),
+    weeklyHours: Math.max(0, Math.min(168, Number(member.weeklyHours) || 0)),
+    enrolledCourseIds: member.enrolledCourseIds.slice(0, 50),
+    unlockedPackIds: member.unlockedPackIds.slice(0, 20),
+    diagnosticsCount: Math.max(0, Math.min(1000, Number(member.diagnosticsCount) || 0)),
+    notificationEnabled: Boolean(member.notificationEnabled),
+    notificationTime: clampStr(member.notificationTime || '07:30', 10),
+    notificationTopics: member.notificationTopics.slice(0, 10),
+    persona: member.persona,
+    specialty: member.specialty?.trim() ? clampStr(member.specialty, 120) : undefined,
+    goal: member.goal?.trim() ? clampStr(member.goal, 240) : undefined,
+  };
+
+  const payloadHash = JSON.stringify(normalizedPayload);
+  if (lastSyncedMemberHash.get(uid) === payloadHash) {
+    return;
+  }
+
+  const runWrite = async () => {
+    // Re-check hash after waiting in queue in case an identical write just finished
+    if (lastSyncedMemberHash.get(uid) === payloadHash) return;
+    if (auth.currentUser?.uid !== uid) return;
+
+    const path = `users/${uid}`;
+    try {
+      const ref = doc(db, 'users', uid);
+      let exists = knownExistingUserUids.has(uid);
+      if (!exists) {
+        const snap = await getDoc(ref);
+        exists = snap.exists();
+        if (exists) knownExistingUserUids.add(uid);
+      }
+
+      const shared: Record<string, unknown> = {
+        displayName: normalizedPayload.displayName,
+        roleLabel: normalizedPayload.roleLabel,
+        weeklyHours: normalizedPayload.weeklyHours,
+        enrolledCourseIds: normalizedPayload.enrolledCourseIds,
+        unlockedPackIds: normalizedPayload.unlockedPackIds,
+        diagnosticsCount: normalizedPayload.diagnosticsCount,
+        notificationEnabled: normalizedPayload.notificationEnabled,
+        notificationTime: normalizedPayload.notificationTime,
+        notificationTopics: normalizedPayload.notificationTopics,
+        updatedAt: serverTimestamp(),
+      };
+      if (normalizedPayload.persona) shared.persona = normalizedPayload.persona;
+      if (normalizedPayload.specialty) shared.specialty = normalizedPayload.specialty;
+      if (normalizedPayload.goal) shared.goal = normalizedPayload.goal;
+
+      if (exists) {
+        await updateDoc(ref, shared);
+      } else {
+        await setDoc(ref, {
+          uid,
+          ...shared,
+          createdAt: serverTimestamp(),
+        });
+        knownExistingUserUids.add(uid);
+      }
+      lastSyncedMemberHash.set(uid, payloadHash);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const prev = syncQueueByUid.get(uid) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(runWrite);
+  syncQueueByUid.set(uid, next);
   try {
-    const ref = doc(db, 'users', uid);
-    const snap = await getDoc(ref);
-    const shared: Record<string, unknown> = {
-      displayName: clampStr(member.displayName || 'Apprenant ESP', 100),
-      roleLabel: clampStr(member.roleLabel || 'Explorateur ESP', 120),
-      weeklyHours: Math.max(0, Math.min(168, Number(member.weeklyHours) || 0)),
-      enrolledCourseIds: member.enrolledCourseIds.slice(0, 50),
-      unlockedPackIds: member.unlockedPackIds.slice(0, 20),
-      diagnosticsCount: Math.max(0, Math.min(1000, Number(member.diagnosticsCount) || 0)),
-      notificationEnabled: Boolean(member.notificationEnabled),
-      notificationTime: clampStr(member.notificationTime || '07:30', 10),
-      notificationTopics: member.notificationTopics.slice(0, 10),
-      updatedAt: serverTimestamp(),
-    };
-    if (member.persona) shared.persona = member.persona;
-    if (member.specialty !== undefined && member.specialty.trim()) {
-      shared.specialty = clampStr(member.specialty, 120);
+    await next;
+  } finally {
+    if (syncQueueByUid.get(uid) === next) {
+      syncQueueByUid.delete(uid);
     }
-    if (member.goal !== undefined && member.goal.trim()) {
-      shared.goal = clampStr(member.goal, 240);
-    }
-    if (snap.exists()) {
-      await updateDoc(ref, shared);
-    } else {
-      await setDoc(ref, {
-        uid,
-        ...shared,
-        createdAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
@@ -689,6 +807,7 @@ export async function fetchUserMemberProfile(uid: string): Promise<CloudUserMemb
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
+    knownExistingUserUids.add(uid);
     const x = snap.data();
     return {
       uid: String(x.uid ?? uid),

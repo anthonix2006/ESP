@@ -7,6 +7,7 @@ import {
   TutorApplication,
 } from '../types';
 import { formatFcfa, resolvePriceFcfa, roundToNearest500 } from '../utils/currency';
+import { generateUniqueId } from '../utils/id';
 
 interface TutorStudioModalProps {
   open: boolean;
@@ -125,7 +126,7 @@ export function TutorStudioModal({
     setError(null);
     try {
       await onSubmitApplication({
-        id: `app-${Date.now()}`,
+        id: generateUniqueId('app'),
         applicantName: applicantName.trim() || authUser.displayName || 'Candidat ESP',
         specialty: specialty.trim() || 'Accompagnateur ESP',
         bio:

@@ -20,6 +20,7 @@ import {
   roundToNearest500,
   toEurApproxFromFcfa,
 } from '../utils/currency';
+import { generateUniqueId } from '../utils/id';
 
 interface BookingModalProps {
   open: boolean;
@@ -113,7 +114,7 @@ export function BookingModal({
     }
 
     const booking: TutorBooking = {
-      id: `bk-${Date.now()}`,
+      id: generateUniqueId('bk'),
       tutorId: tutor.id,
       tutorName: tutor.name,
       tutorRole: tutor.role,

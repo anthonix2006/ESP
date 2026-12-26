@@ -21,6 +21,7 @@ import {
   VideoPack,
 } from './types';
 import {
+  buildIsolatedUserState,
   exportEspStateJson,
   loadEspState,
   resetEspState,
@@ -52,6 +53,7 @@ import {
   adminUpdateMentorRate,
   adminUpdateVideoPackPrice,
   cancelCloudBooking,
+  classifyCloudError,
   CloudBooking,
   CloudUserMember,
   createCloudBooking,
@@ -127,7 +129,10 @@ export default function App() {
   const [myTutorApplications, setMyTutorApplications] = useState<TutorApplication[]>([]);
   const [cloudTutorApplications, setCloudTutorApplications] = useState<TutorApplication[]>([]);
   const [dailyTipBanner, setDailyTipBanner] = useState<NewsItem | null>(null);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const promptedOnboardingUidRef = useRef<string | null>(null);
+  const authRequestIdRef = useRef(0);
+  const activeUidRef = useRef<string | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -152,9 +157,9 @@ export default function App() {
     }).catch(() => undefined);
   }, []);
 
-  const loadCatalogFromCloud = useCallback(async () => {
+  const loadCatalogFromCloud = useCallback(async (forceRefresh = false) => {
     try {
-      const { courses, videoPacks, mentors, news } = await fetchPublicCatalog();
+      const { courses, videoPacks, mentors, news } = await fetchPublicCatalog({ forceRefresh });
       const hasAny =
         courses.length > 0 || videoPacks.length > 0 || mentors.length > 0 || news.length > 0;
       setCloudSeeded(hasAny);
@@ -176,17 +181,35 @@ export default function App() {
     setCloudBusy(true);
     setCloudError(null);
     try {
-      const [allBookings, members, apps] = await Promise.all([
+      const [bookingsRes, membersRes, appsRes] = await Promise.allSettled([
         adminFetchAllBookings(),
         adminFetchMembers(),
         adminFetchTutorApplications(),
       ]);
-      setCloudBookings(allBookings);
-      setCloudMembers(members);
-      setCloudTutorApplications(apps);
-      await loadCatalogFromCloud();
-    } catch {
-      setCloudError('Impossible de rafraîchir toutes les données depuis Firestore.');
+      if (bookingsRes.status === 'fulfilled') setCloudBookings(bookingsRes.value);
+      if (membersRes.status === 'fulfilled') setCloudMembers(membersRes.value);
+      if (appsRes.status === 'fulfilled') setCloudTutorApplications(appsRes.value);
+      if (
+        bookingsRes.status === 'rejected' ||
+        membersRes.status === 'rejected' ||
+        appsRes.status === 'rejected'
+      ) {
+        const firstErr =
+          (bookingsRes.status === 'rejected' && bookingsRes.reason) ||
+          (membersRes.status === 'rejected' && membersRes.reason) ||
+          (appsRes.status === 'rejected' && appsRes.reason);
+        setCloudError(
+          classifyCloudError(
+            firstErr,
+            'Certaines données n’ont pas pu être rafraîchies depuis Firestore.',
+          ),
+        );
+      }
+      await loadCatalogFromCloud(true);
+    } catch (err) {
+      setCloudError(
+        classifyCloudError(err, 'Impossible de rafraîchir toutes les données depuis Firestore.'),
+      );
     } finally {
       setCloudBusy(false);
     }
@@ -198,9 +221,22 @@ export default function App() {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
+      const requestId = ++authRequestIdRef.current;
+      const nextUid = user && user.emailVerified ? user.uid : null;
+      const prevUid = activeUidRef.current;
+
       setAuthUser(user);
       setAuthReady(true);
       setAuthError(null);
+
+      // Strictly isolate local workspace when switching accounts or signing out
+      if (prevUid !== nextUid) {
+        activeUidRef.current = nextUid;
+        setState((prev) => buildIsolatedUserState(nextUid, prev));
+        setDailyTipBanner(null);
+        setCloudNotice(null);
+      }
+
       if (!user || !user.emailVerified) {
         setCloudBookings([]);
         setCloudMembers([]);
@@ -208,78 +244,100 @@ export default function App() {
         setCloudTutorApplications([]);
         return;
       }
-      // Sync profile & fetch user's cloud bookings & tutor applications
-      try {
-        const [member, myBookings, myApps] = await Promise.all([
-          fetchUserMemberProfile(user.uid),
-          fetchUserBookings(user.uid),
-          fetchUserTutorApplications(user.uid),
-        ]);
-        setMyTutorApplications(myApps);
-        if (member) {
-          setState((prev) => ({
-            ...prev,
-            profile: {
-              ...prev.profile,
-              roleLabel: member.roleLabel || prev.profile.roleLabel,
-              persona: member.persona ?? prev.profile.persona,
-              specialty: member.specialty ?? prev.profile.specialty,
-              goal: member.goal ?? prev.profile.goal,
-              weeklyHours: member.weeklyHours || prev.profile.weeklyHours,
-            },
-            enrolledCourseIds:
-              member.enrolledCourseIds.length > 0
-                ? member.enrolledCourseIds
-                : prev.enrolledCourseIds,
-            unlockedPackIds:
-              member.unlockedPackIds.length > 0
-                ? member.unlockedPackIds
-                : prev.unlockedPackIds,
-            notificationPrefs: {
-              enabled: member.notificationEnabled,
-              time: member.notificationTime,
-              topics:
-                member.notificationTopics.length > 0
-                  ? member.notificationTopics
-                  : prev.notificationPrefs.topics,
-            },
-            bookings: myBookings.length > 0 ? myBookings : prev.bookings,
-          }));
-        } else {
-          pushUserSummary(stateRef.current, user);
-          if (myBookings.length > 0) {
-            setState((prev) => ({ ...prev, bookings: myBookings }));
-          }
-          const isOpeningAdminHash =
-            typeof window !== 'undefined' && window.location.hash === '#admin' && isAdminUser(user);
-          if (!isOpeningAdminHash && promptedOnboardingUidRef.current !== user.uid) {
-            promptedOnboardingUidRef.current = user.uid;
-            setOnboardingOpen(true);
-          }
+
+      // Load user's profile, bookings & tutor applications independently
+      const [memberRes, bookingsRes, appsRes] = await Promise.allSettled([
+        fetchUserMemberProfile(user.uid),
+        fetchUserBookings(user.uid),
+        fetchUserTutorApplications(user.uid),
+      ]);
+
+      // Ignore stale response if user signed out or switched accounts mid-flight
+      if (authRequestIdRef.current !== requestId) return;
+
+      const myBookings = bookingsRes.status === 'fulfilled' ? bookingsRes.value : [];
+      const myApps = appsRes.status === 'fulfilled' ? appsRes.value : [];
+      setMyTutorApplications(myApps);
+
+      if (memberRes.status === 'fulfilled' && memberRes.value) {
+        const member = memberRes.value;
+        setState((prev) => ({
+          ...prev,
+          profile: {
+            ...prev.profile,
+            name: member.displayName || user.displayName || prev.profile.name,
+            roleLabel: member.roleLabel || prev.profile.roleLabel,
+            persona: member.persona ?? prev.profile.persona,
+            specialty: member.specialty ?? prev.profile.specialty,
+            goal: member.goal ?? prev.profile.goal,
+            weeklyHours: member.weeklyHours || prev.profile.weeklyHours,
+          },
+          enrolledCourseIds: member.enrolledCourseIds,
+          unlockedPackIds: member.unlockedPackIds,
+          notificationPrefs: {
+            enabled: member.notificationEnabled,
+            time: member.notificationTime,
+            topics:
+              member.notificationTopics.length > 0
+                ? member.notificationTopics
+                : prev.notificationPrefs.topics,
+          },
+          bookings: bookingsRes.status === 'fulfilled' ? myBookings : prev.bookings,
+        }));
+      } else if (memberRes.status === 'fulfilled' && !memberRes.value) {
+        // Brand-new account: seed their profile with isolated defaults (never another user's data)
+        const isolatedDefaults = buildIsolatedUserState(user.uid, stateRef.current);
+        const seededProfileState: EspState = {
+          ...isolatedDefaults,
+          profile: {
+            ...isolatedDefaults.profile,
+            name: user.displayName || isolatedDefaults.profile.name,
+          },
+          bookings: myBookings,
+        };
+        setState(seededProfileState);
+        pushUserSummary(seededProfileState, user);
+        const isOpeningAdminHash =
+          typeof window !== 'undefined' && window.location.hash === '#admin' && isAdminUser(user);
+        if (!isOpeningAdminHash && promptedOnboardingUidRef.current !== user.uid) {
+          promptedOnboardingUidRef.current = user.uid;
+          setOnboardingOpen(true);
         }
-      } catch {
-        // Keep local data accessible
+      } else if (bookingsRes.status === 'fulfilled' && myBookings.length > 0) {
+        setState((prev) => ({ ...prev, bookings: myBookings }));
       }
 
-      if (isAdminUser(user)) {
+      if (memberRes.status === 'rejected' || bookingsRes.status === 'rejected') {
+        const err =
+          (memberRes.status === 'rejected' && memberRes.reason) ||
+          (bookingsRes.status === 'rejected' && bookingsRes.reason);
+        setCloudNotice(
+          classifyCloudError(
+            err,
+            'Synchronisation cloud partielle. Vos données locales restent disponibles.',
+          ),
+        );
+      }
+
+      if (isAdminUser(user) && authRequestIdRef.current === requestId) {
         void loadAdminCloudData();
       }
     });
     return () => unsub();
   }, [loadAdminCloudData, pushUserSummary]);
 
-  // Operational daily personalized tip scheduler (runs on mount + every 60s)
+  // Operational daily personalized tip scheduler (runs on mount + every 60s, scoped per user)
   useEffect(() => {
-    const DAILY_TIP_STORAGE_KEY = 'esp_last_daily_tip_date';
-
     const checkAndDeliverDailyTip = () => {
       const current = stateRef.current;
       if (!current.notificationPrefs.enabled) return;
       if (!hasReachedPreferredTime(current.notificationPrefs.time)) return;
 
+      const tipScope = activeUidRef.current ?? 'guest';
+      const dailyTipStorageKey = `esp_last_daily_tip_date:${tipScope}`;
       const todayKey = getTodayKey();
       try {
-        if (window.localStorage.getItem(DAILY_TIP_STORAGE_KEY) === todayKey) return;
+        if (window.localStorage.getItem(dailyTipStorageKey) === todayKey) return;
       } catch {
         return;
       }
@@ -292,7 +350,7 @@ export default function App() {
       if (!tip) return;
 
       try {
-        window.localStorage.setItem(DAILY_TIP_STORAGE_KEY, todayKey);
+        window.localStorage.setItem(dailyTipStorageKey, todayKey);
       } catch {
         // Ignore storage quota issues
       }
@@ -323,8 +381,25 @@ export default function App() {
     setAuthError(null);
     try {
       await signInWithGoogle();
-    } catch {
-      setAuthError('Connexion Google annulée ou bloquée par le navigateur.');
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'La fenêtre de connexion Google a été bloquée par votre navigateur. Autorisez les pop-ups puis réessayez.',
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError(
+          'Connexion réseau instable. Vérifiez votre accès Internet puis réessayez de vous connecter.',
+        );
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError(
+          'Trop de tentatives récentes. Patientez quelques instants avant de réessayer.',
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError('Connexion Google annulée.');
+      } else {
+        setAuthError('Impossible de finaliser la connexion Google. Veuillez réessayer.');
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -359,7 +434,14 @@ export default function App() {
           .then(() => {
             if (isAdmin) void loadAdminCloudData();
           })
-          .catch(() => undefined);
+          .catch((err) => {
+            setCloudNotice(
+              classifyCloudError(
+                err,
+                'Votre réservation est conservée localement, mais la sauvegarde cloud a échoué.',
+              ),
+            );
+          });
       }
     },
     [authUser, isAdmin, loadAdminCloudData],
@@ -381,8 +463,13 @@ export default function App() {
     [isAdmin],
   );
 
+  // Debounced per-user local persistence so rapid interactions stay fluid on mobile
   useEffect(() => {
-    saveEspState(state);
+    const uidToSave = activeUidRef.current;
+    const timer = window.setTimeout(() => {
+      saveEspState(state, uidToSave);
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [state]);
 
   const navigate = useCallback((target: AppRoute) => {
@@ -513,6 +600,26 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dismissible cloud sync notice (offline / quota / transient error) */}
+      {cloudNotice && !isLanding && (
+        <div
+          role="alert"
+          className="bg-[#FDF4EC] border-b border-[#EED2B8] px-5 md:px-10 py-2.5"
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <p className="text-xs text-[#7D4A1F] leading-relaxed">{cloudNotice}</p>
+            <button
+              type="button"
+              onClick={() => setCloudNotice(null)}
+              aria-label="Fermer l’avis de synchronisation"
+              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#7D4A1F] hover:bg-[#F5E4D3] shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
@@ -836,7 +943,7 @@ export default function App() {
             onOpenAdmin={() => navigate('admin')}
             onExportJson={() => exportEspStateJson(state)}
             onResetState={() => {
-              const fresh = resetEspState();
+              const fresh = resetEspState(activeUidRef.current);
               setState(fresh);
               setRoute('landing');
             }}

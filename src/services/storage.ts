@@ -3,9 +3,15 @@ import { INITIAL_ESP_STATE } from '../data/espData';
 
 const STORAGE_KEY = 'esp_platform_state_v1';
 
-export function loadEspState(): EspState {
+function getStorageKey(uid?: string | null): string {
+  if (!uid) return STORAGE_KEY;
+  const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  return `${STORAGE_KEY}:user:${safeUid}`;
+}
+
+export function loadEspState(uid?: string | null): EspState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(getStorageKey(uid));
     if (!raw) return INITIAL_ESP_STATE;
     const parsed = JSON.parse(raw) as Partial<EspState>;
     return {
@@ -73,21 +79,39 @@ export function loadEspState(): EspState {
   }
 }
 
-export function saveEspState(state: EspState): void {
+export function saveEspState(state: EspState, uid?: string | null): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(getStorageKey(uid), JSON.stringify(state));
   } catch {
     // Storage full or unavailable
   }
 }
 
-export function resetEspState(): EspState {
+export function resetEspState(uid?: string | null): EspState {
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(getStorageKey(uid));
   } catch {
     // ignore
   }
   return INITIAL_ESP_STATE;
+}
+
+export function buildIsolatedUserState(
+  uid: string | null,
+  catalogSource: Pick<EspState, 'practicalCourses' | 'videoPacks' | 'mentors' | 'newsItems'>,
+): EspState {
+  const loaded = loadEspState(uid);
+  return {
+    ...loaded,
+    practicalCourses:
+      catalogSource.practicalCourses.length > 0
+        ? catalogSource.practicalCourses
+        : loaded.practicalCourses,
+    videoPacks:
+      catalogSource.videoPacks.length > 0 ? catalogSource.videoPacks : loaded.videoPacks,
+    mentors: catalogSource.mentors.length > 0 ? catalogSource.mentors : loaded.mentors,
+    newsItems: catalogSource.newsItems.length > 0 ? catalogSource.newsItems : loaded.newsItems,
+  };
 }
 
 export function exportEspStateJson(state: EspState): void {

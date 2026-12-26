@@ -75,10 +75,13 @@ export function AiCompanionDrawer({
     setInput('');
     setLoading(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
     try {
       const response = await fetch('/api/ai/companion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           message: query,
           section: SECTION_LABELS[route],
@@ -116,22 +119,37 @@ export function AiCompanionDrawer({
         }),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: { error?: string } & Record<string, unknown> = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+      } catch {
+        data = {};
+      }
       if (!response.ok) {
-        throw new Error(data?.error || 'Impossible de joindre l’accompagnateur IA.');
+        throw new Error(
+          typeof data?.error === 'string' && data.error
+            ? data.error
+            : 'Service IA temporairement indisponible. Merci de réessayer dans quelques instants.',
+        );
       }
 
+      const structured = data as unknown as AiChatMessage['structured'];
       const assistantMsg: AiChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        text: data.answer,
-        structured: data,
+        text: typeof data.answer === 'string' ? data.answer : '',
+        structured,
         createdAt: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Une erreur inattendue est survenue.';
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'La réponse a pris trop de temps. Vérifiez votre connexion et réessayez.'
+          : err instanceof Error
+            ? err.message
+            : 'Une erreur inattendue est survenue.';
       setMessages((prev) => [
         ...prev,
         {
@@ -143,6 +161,7 @@ export function AiCompanionDrawer({
         },
       ]);
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   };
