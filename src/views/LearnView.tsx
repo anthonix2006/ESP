@@ -18,6 +18,7 @@ import {
   Languages,
   Users,
   Clock,
+  ExternalLink,
 } from 'lucide-react';
 import {
   CourseDomain,
@@ -28,9 +29,17 @@ import {
   PracticalCourse,
   VideoPack,
 } from '../types';
-import { COURSE_MODULES, ESP_IMAGES, VIDEO_PACKS } from '../data/espData';
+import { COURSE_MODULES, ESP_IMAGES } from '../data/espData';
 import { MediaImage } from '../components/MediaImage';
 import { PWAInstallCard } from '../components/PWAInstallCard';
+import {
+  getPersonaMeta,
+  getRecommendedPacks,
+  safeExternalUrl,
+  scoreCourseForProfile,
+} from '../utils/personalization';
+import { PaymentModal } from '../components/PaymentModal';
+import { formatFcfa, resolvePriceFcfa } from '../utils/currency';
 
 interface LearnViewProps {
   state: EspState;
@@ -134,6 +143,13 @@ export function LearnView({
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [checkoutTarget, setCheckoutTarget] = useState<{
+    kind: 'pack' | 'course';
+    id: string;
+    title: string;
+    subtitle: string;
+    amountFcfa: number;
+  } | null>(null);
 
   useEffect(() => {
     if (initialDomain) {
@@ -143,25 +159,29 @@ export function LearnView({
     }
   }, [initialDomain, onDomainConsumed]);
 
+  const personaMeta = getPersonaMeta(state.profile.persona);
+  const sortedPracticalCourses = [...state.practicalCourses].sort(
+    (a, b) =>
+      scoreCourseForProfile(b, state.profile) - scoreCourseForProfile(a, state.profile),
+  );
   const visiblePracticalCourses =
     domainFilter === 'Tous'
-      ? state.practicalCourses
-      : state.practicalCourses.filter((c) => c.domain === domainFilter);
+      ? sortedPracticalCourses
+      : sortedPracticalCourses.filter((c) => c.domain === domainFilter);
 
   const visibleModules =
     filter === 'all'
       ? COURSE_MODULES
       : COURSE_MODULES.filter((m) => m.pillar === filter);
 
+  const allPacks = getRecommendedPacks(state.videoPacks, state.profile);
   const visiblePacks =
-    filter === 'all'
-      ? VIDEO_PACKS
-      : VIDEO_PACKS.filter((p) => p.pillar === filter);
+    filter === 'all' ? allPacks : allPacks.filter((p) => p.pillar === filter);
 
   const activeModule: CourseModule | undefined = COURSE_MODULES.find(
     (m) => m.id === selectedModuleId,
   );
-  const activePack: VideoPack | undefined = VIDEO_PACKS.find(
+  const activePack: VideoPack | undefined = state.videoPacks.find(
     (p) => p.id === selectedPackId,
   );
 
@@ -454,8 +474,21 @@ export function LearnView({
                   <li key={o}>{o}</li>
                 ))}
               </ul>
-              {instructorTutor && (
-                <div className="pt-4 border-t border-[#E2DFD7] flex justify-end">
+              <div className="pt-4 border-t border-[#E2DFD7] flex flex-wrap items-center justify-between gap-3">
+                {safeExternalUrl(activePack.videoUrl) ? (
+                  <a
+                    href={safeExternalUrl(activePack.videoUrl)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] px-4 py-2 bg-[#1C5D4E] hover:bg-[#15483C] text-white rounded-lg text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Ouvrir la vidéo / playlist
+                  </a>
+                ) : (
+                  <span />
+                )}
+                {instructorTutor && (
                   <button
                     type="button"
                     onClick={() =>
@@ -470,8 +503,8 @@ export function LearnView({
                     <Calendar className="w-3.5 h-3.5 text-[#1C5D4E]" />
                     Réserver avec {activePack.instructor.split(' ')[0]}
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
 
@@ -482,7 +515,7 @@ export function LearnView({
                   <div>
                     <div className="text-xs text-[#6C757D]">Accès complet</div>
                     <div className="font-mono text-3xl font-medium text-[#14191D] tabular-nums mt-0.5">
-                      {activePack.priceEur} €
+                      {formatFcfa(resolvePriceFcfa(activePack.priceFcfa, activePack.priceEur))}
                     </div>
                   </div>
                   {activePack.includesTutorSession && (
@@ -493,11 +526,27 @@ export function LearnView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onUnlockPack(activePack.id)}
+                  onClick={() => {
+                    const priceFcfa = resolvePriceFcfa(activePack.priceFcfa, activePack.priceEur);
+                    if (priceFcfa === 0) {
+                      onUnlockPack(activePack.id);
+                    } else {
+                      setCheckoutTarget({
+                        kind: 'pack',
+                        id: activePack.id,
+                        title: activePack.title,
+                        subtitle: `Pack vidéo · ${activePack.videosCount} vidéos · ${activePack.instructor}`,
+                        amountFcfa: priceFcfa,
+                      });
+                    }
+                  }}
                   className="w-full min-h-[46px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg cursor-pointer"
                 >
                   Débloquer ce pack vidéo
                 </button>
+                <p className="text-[11px] text-[#6C757D] text-center">
+                  MTN MoMo · Orange Money · Express Union · Wave · Carte
+                </p>
               </div>
             )}
 
@@ -607,9 +656,17 @@ export function LearnView({
             ))}
           </div>
 
+          {personaMeta && domainFilter === 'Tous' && (
+            <div className="text-xs text-[#4D5760] bg-[#E6EFEC]/60 border border-[#1C5D4E]/20 rounded-xl px-4 py-3">
+              Sélection classée pour votre profil <span className="font-semibold text-[#14191D]">{personaMeta.label}</span>
+              {state.profile.specialty ? ` (${state.profile.specialty})` : ''} — les formations et vidéos les plus utiles apparaissent en premier.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {visiblePracticalCourses.map((course) => {
               const enrolled = state.enrolledCourseIds.includes(course.id);
+              const videoHref = safeExternalUrl(course.videoUrl);
               const matchingTutor =
                 state.mentors.find((m) =>
                   m.name.toLowerCase().includes(course.instructor.split(' ')[0].toLowerCase()),
@@ -654,7 +711,7 @@ export function LearnView({
                         {course.hoursLabel}
                       </span>
                       <span className="font-mono font-medium text-[#14191D]">
-                        {course.priceEur === 0 ? 'Gratuit' : `${course.priceEur} €`}
+                        {formatFcfa(resolvePriceFcfa(course.priceFcfa, course.priceEur))}
                       </span>
                     </div>
                   </div>
@@ -662,15 +719,43 @@ export function LearnView({
                   <div className="w-full space-y-2 pt-4 border-t border-[#E2DFD7]">
                     <button
                       type="button"
-                      onClick={() => onToggleEnrollCourse(course.id)}
+                      onClick={() => {
+                        const priceFcfa = resolvePriceFcfa(course.priceFcfa, course.priceEur);
+                        if (!enrolled && priceFcfa > 0) {
+                          setCheckoutTarget({
+                            kind: 'course',
+                            id: course.id,
+                            title: course.title,
+                            subtitle: `${course.domain} · ${course.hoursLabel} · ${course.instructor}`,
+                            amountFcfa: priceFcfa,
+                          });
+                        } else {
+                          onToggleEnrollCourse(course.id);
+                        }
+                      }}
                       className={`min-h-[44px] w-full rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                         enrolled
                           ? 'bg-[#E6EFEC] text-[#1C5D4E] border border-[#1C5D4E]/30'
                           : 'bg-[#1C5D4E] hover:bg-[#15483C] text-white'
                       }`}
                     >
-                      {enrolled ? 'Inscrit · Voir plus tard' : 'S’inscrire'}
+                      {enrolled
+                        ? 'Inscrit · Voir plus tard'
+                        : resolvePriceFcfa(course.priceFcfa, course.priceEur) > 0
+                          ? `S’inscrire · ${formatFcfa(resolvePriceFcfa(course.priceFcfa, course.priceEur))}`
+                          : 'S’inscrire (Gratuit)'}
                     </button>
+                    {videoHref && (
+                      <a
+                        href={videoHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[40px] w-full rounded-lg bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] text-xs font-medium text-[#14191D] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-[#1C5D4E]" />
+                        Voir la vidéo explicative
+                      </a>
+                    )}
                     {matchingTutor && (
                       <button
                         type="button"
@@ -743,7 +828,9 @@ export function LearnView({
                       {pack.videosCount} vidéos · {pack.totalDuration}
                     </span>
                     <span className="font-mono font-medium tabular-nums">
-                      {unlocked ? 'Accès actif' : `${pack.priceEur} €`}
+                      {unlocked
+                        ? 'Accès actif'
+                        : formatFcfa(resolvePriceFcfa(pack.priceFcfa, pack.priceEur))}
                     </span>
                   </div>
                 </div>
@@ -886,7 +973,10 @@ export function LearnView({
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-mono text-base font-medium text-[#14191D] tabular-nums">
-                        {tutor.sessionRateEur} € / h
+                        {formatFcfa(
+                          resolvePriceFcfa(tutor.sessionRateFcfa, tutor.sessionRateEur),
+                          { perHour: true },
+                        )}
                       </div>
                       {tutor.discoveryFree && (
                         <div className="text-[11px] font-medium text-[#1C5D4E]">
@@ -920,6 +1010,24 @@ export function LearnView({
           </div>
         </div>
       )}
+
+      <PaymentModal
+        open={Boolean(checkoutTarget)}
+        title={checkoutTarget?.title ?? ''}
+        subtitle={checkoutTarget?.subtitle}
+        amountFcfa={checkoutTarget?.amountFcfa ?? 0}
+        onClose={() => setCheckoutTarget(null)}
+        onConfirm={() => {
+          if (!checkoutTarget) return;
+          if (checkoutTarget.kind === 'pack') {
+            onUnlockPack(checkoutTarget.id);
+          } else {
+            if (!state.enrolledCourseIds.includes(checkoutTarget.id)) {
+              onToggleEnrollCourse(checkoutTarget.id);
+            }
+          }
+        }}
+      />
     </div>
   );
 }

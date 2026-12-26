@@ -13,9 +13,19 @@ export type EspDimension = 'energie' | 'systeme' | 'performance';
 
 export type EspPillar = 'apprendre' | 'faire' | 'creer';
 
+export type LearnerPersona =
+  | 'eleve'
+  | 'etudiant'
+  | 'entrepreneur'
+  | 'professionnel'
+  | 'createur';
+
 export interface UserProfile {
   name: string;
   roleLabel: string;
+  persona?: LearnerPersona;
+  specialty?: string;
+  goal?: string;
   contextSummary: string;
   weeklyHours: number;
   currentFocus: string;
@@ -220,6 +230,13 @@ export interface CommunityPost {
   interestedCount: number;
 }
 
+export type PaymentMethodId =
+  | 'mtn_momo'
+  | 'orange_money'
+  | 'express_union'
+  | 'wave'
+  | 'card';
+
 export interface MentorProfile {
   id: string;
   name: string;
@@ -228,6 +245,7 @@ export interface MentorProfile {
   approach: string;
   availability: string;
   sessionRateEur: number;
+  sessionRateFcfa?: number;
   discoveryFree?: boolean;
   experienceYears: number;
   nextSlots: string[];
@@ -253,10 +271,13 @@ export interface VideoPack {
   totalDuration: string;
   videosCount: number;
   priceEur: number;
+  priceFcfa?: number;
   imageKey: 'learn' | 'build' | 'community' | 'declic' | 'hero';
   summary: string;
   outcomes: string[];
   includesTutorSession: boolean;
+  videoUrl?: string;
+  targetPersonas?: LearnerPersona[];
   chapters: VideoPackChapter[];
 }
 
@@ -268,6 +289,11 @@ export interface TutorBooking {
   format: 'Découverte · 30 min' | 'Accompagnement · 60 min' | 'Revue projet · 45 min';
   slotLabel: string;
   priceEur: number;
+  priceFcfa?: number;
+  paymentMethod?: PaymentMethodId;
+  paymentRef?: string;
+  paymentPhoneMasked?: string;
+  paymentStatus?: 'Gratuit' | 'En attente de validation' | 'Payé';
   attachedDiagnosticSummary?: string;
   note: string;
   status: 'Confirmée' | 'Annulée';
@@ -281,6 +307,7 @@ export interface TutorAccount {
   specialty: string;
   focusAreas: string[];
   sessionRateEur: number;
+  sessionRateFcfa?: number;
   availability: string;
   nextSlots: string[];
 }
@@ -321,10 +348,13 @@ export interface PracticalCourse {
   learnersCount: number;
   level: 'Débutant' | 'Intermédiaire' | 'Avancé';
   priceEur: number; // 0 = gratuit
+  priceFcfa?: number; // 0 = gratuit
   featured?: boolean;
   iconKey: 'code' | 'palette' | 'database' | 'sparkles' | 'briefcase' | 'languages' | 'compass';
   summary: string;
   audience: string;
+  videoUrl?: string;
+  targetPersonas?: LearnerPersona[];
 }
 
 export type NewsCategory =
@@ -343,6 +373,7 @@ export interface NewsItem {
   actionTip: string;
   publishedLabel: string;
   relatedDomain?: CourseDomain;
+  targetPersonas?: LearnerPersona[];
 }
 
 export interface NotificationPrefs {
@@ -366,6 +397,7 @@ export interface EspState {
   unlockedPackIds: string[];
   watchedChapterIds: string[];
   practicalCourses: PracticalCourse[];
+  videoPacks: VideoPack[];
   enrolledCourseIds: string[];
   newsItems: NewsItem[];
   notificationPrefs: NotificationPrefs;

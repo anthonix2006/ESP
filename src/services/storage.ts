@@ -30,6 +30,10 @@ export function loadEspState(): EspState {
         Array.isArray(parsed.practicalCourses) && parsed.practicalCourses.length > 0
           ? parsed.practicalCourses
           : INITIAL_ESP_STATE.practicalCourses,
+      videoPacks:
+        Array.isArray(parsed.videoPacks) && parsed.videoPacks.length > 0
+          ? parsed.videoPacks
+          : INITIAL_ESP_STATE.videoPacks,
       enrolledCourseIds: Array.isArray(parsed.enrolledCourseIds)
         ? parsed.enrolledCourseIds
         : INITIAL_ESP_STATE.enrolledCourseIds,
@@ -44,7 +48,7 @@ export function loadEspState(): EspState {
         if (!Array.isArray(parsed.mentors) || parsed.mentors.length === 0) {
           return INITIAL_ESP_STATE.mentors;
         }
-        const normalized = parsed.mentors.map((m, idx) => {
+        const normalized: EspState['mentors'] = parsed.mentors.map((m, idx) => {
           const fallback = INITIAL_ESP_STATE.mentors[idx] ?? INITIAL_ESP_STATE.mentors[0];
           return {
             ...fallback,
@@ -52,6 +56,7 @@ export function loadEspState(): EspState {
             focusAreas: Array.isArray(m.focusAreas) && m.focusAreas.length > 0 ? m.focusAreas : fallback.focusAreas,
             nextSlots: Array.isArray(m.nextSlots) && m.nextSlots.length > 0 ? m.nextSlots : fallback.nextSlots,
             sessionRateEur: typeof m.sessionRateEur === 'number' && !Number.isNaN(m.sessionRateEur) ? m.sessionRateEur : fallback.sessionRateEur,
+            sessionRateFcfa: typeof m.sessionRateFcfa === 'number' && !Number.isNaN(m.sessionRateFcfa) ? m.sessionRateFcfa : fallback.sessionRateFcfa,
             experienceYears: typeof m.experienceYears === 'number' && !Number.isNaN(m.experienceYears) ? m.experienceYears : fallback.experienceYears,
           };
         });

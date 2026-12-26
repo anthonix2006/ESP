@@ -7,8 +7,19 @@ import {
   Hammer,
   Users,
   User as UserIcon,
+  Bell,
+  X,
 } from 'lucide-react';
-import { AppRoute, CourseDomain, EspState, MentorProfile, TutorAccount, TutorBooking } from './types';
+import {
+  AppRoute,
+  CourseDomain,
+  EspState,
+  MentorProfile,
+  NewsItem,
+  TutorAccount,
+  TutorBooking,
+  VideoPack,
+} from './types';
 import {
   exportEspStateJson,
   loadEspState,
@@ -25,9 +36,11 @@ import {
   adminCreateCourse,
   adminCreateMentor,
   adminCreateNews,
+  adminCreateVideoPack,
   adminDeleteCourse,
   adminDeleteMentor,
   adminDeleteNews,
+  adminDeleteVideoPack,
   adminFetchAllBookings,
   adminFetchMembers,
   adminSeedInitialCatalog,
@@ -42,6 +55,12 @@ import {
   fetchUserMemberProfile,
   syncUserMemberProfile,
 } from './services/espCloud';
+import {
+  getDailyTipForUser,
+  getTodayKey,
+  hasReachedPreferredTime,
+} from './utils/personalization';
+import { toEurApproxFromFcfa } from './utils/currency';
 import { LandingView } from './views/LandingView';
 import { HomeView } from './views/HomeView';
 import { ExplorerView } from './views/ExplorerView';
@@ -98,6 +117,8 @@ export default function App() {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudBookings, setCloudBookings] = useState<CloudBooking[]>([]);
   const [cloudMembers, setCloudMembers] = useState<CloudUserMember[]>([]);
+  const [dailyTipBanner, setDailyTipBanner] = useState<NewsItem | null>(null);
+  const promptedOnboardingUidRef = useRef<string | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -109,6 +130,9 @@ export default function App() {
       uid: user.uid,
       displayName: user.displayName || nextState.profile.name,
       roleLabel: nextState.profile.roleLabel,
+      persona: nextState.profile.persona,
+      specialty: nextState.profile.specialty,
+      goal: nextState.profile.goal,
       weeklyHours: nextState.profile.weeklyHours,
       enrolledCourseIds: nextState.enrolledCourseIds,
       unlockedPackIds: nextState.unlockedPackIds,
@@ -121,13 +145,15 @@ export default function App() {
 
   const loadCatalogFromCloud = useCallback(async () => {
     try {
-      const { courses, mentors, news } = await fetchPublicCatalog();
-      const hasAny = courses.length > 0 || mentors.length > 0 || news.length > 0;
+      const { courses, videoPacks, mentors, news } = await fetchPublicCatalog();
+      const hasAny =
+        courses.length > 0 || videoPacks.length > 0 || mentors.length > 0 || news.length > 0;
       setCloudSeeded(hasAny);
       if (hasAny) {
         setState((prev) => ({
           ...prev,
           practicalCourses: courses.length > 0 ? courses : prev.practicalCourses,
+          videoPacks: videoPacks.length > 0 ? videoPacks : prev.videoPacks,
           mentors: mentors.length > 0 ? mentors : prev.mentors,
           newsItems: news.length > 0 ? news : prev.newsItems,
         }));
@@ -178,6 +204,14 @@ export default function App() {
         if (member) {
           setState((prev) => ({
             ...prev,
+            profile: {
+              ...prev.profile,
+              roleLabel: member.roleLabel || prev.profile.roleLabel,
+              persona: member.persona ?? prev.profile.persona,
+              specialty: member.specialty ?? prev.profile.specialty,
+              goal: member.goal ?? prev.profile.goal,
+              weeklyHours: member.weeklyHours || prev.profile.weeklyHours,
+            },
             enrolledCourseIds:
               member.enrolledCourseIds.length > 0
                 ? member.enrolledCourseIds
@@ -201,6 +235,12 @@ export default function App() {
           if (myBookings.length > 0) {
             setState((prev) => ({ ...prev, bookings: myBookings }));
           }
+          const isOpeningAdminHash =
+            typeof window !== 'undefined' && window.location.hash === '#admin' && isAdminUser(user);
+          if (!isOpeningAdminHash && promptedOnboardingUidRef.current !== user.uid) {
+            promptedOnboardingUidRef.current = user.uid;
+            setOnboardingOpen(true);
+          }
         }
       } catch {
         // Keep local data accessible
@@ -212,6 +252,56 @@ export default function App() {
     });
     return () => unsub();
   }, [loadAdminCloudData, pushUserSummary]);
+
+  // Operational daily personalized tip scheduler (runs on mount + every 60s)
+  useEffect(() => {
+    const DAILY_TIP_STORAGE_KEY = 'esp_last_daily_tip_date';
+
+    const checkAndDeliverDailyTip = () => {
+      const current = stateRef.current;
+      if (!current.notificationPrefs.enabled) return;
+      if (!hasReachedPreferredTime(current.notificationPrefs.time)) return;
+
+      const todayKey = getTodayKey();
+      try {
+        if (window.localStorage.getItem(DAILY_TIP_STORAGE_KEY) === todayKey) return;
+      } catch {
+        return;
+      }
+
+      const tip = getDailyTipForUser(
+        current.newsItems,
+        current.profile,
+        current.notificationPrefs,
+      );
+      if (!tip) return;
+
+      try {
+        window.localStorage.setItem(DAILY_TIP_STORAGE_KEY, todayKey);
+      } catch {
+        // Ignore storage quota issues
+      }
+
+      setDailyTipBanner(tip);
+
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'granted') {
+          try {
+            new Notification(tip.morningLine, {
+              body: tip.title,
+              icon: '/pwa-192x192.png',
+            });
+          } catch {
+            // Silent fallback to in-app banner above
+          }
+        }
+      }
+    };
+
+    checkAndDeliverDailyTip();
+    const timer = window.setInterval(checkAndDeliverDailyTip, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleSignInGoogle = useCallback(async () => {
     setAuthBusy(true);
@@ -270,6 +360,7 @@ export default function App() {
         approach: account.bio,
         availability: account.availability,
         sessionRateEur: account.sessionRateEur,
+        sessionRateFcfa: account.sessionRateFcfa,
         discoveryFree: true,
         experienceYears: 1,
         nextSlots: account.nextSlots.length > 0 ? account.nextSlots : ['Sur rendez-vous'],
@@ -380,6 +471,48 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Dismissible in-app daily tip notification banner (non-sticky) */}
+      {dailyTipBanner && !isLanding && (
+        <div
+          role="status"
+          className="bg-[#EEF4F1] border-b border-[#D2E2DA] px-5 md:px-10 py-3"
+        >
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Bell className="w-4 h-4 text-[#1C5D4E] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#1C5D4E]">
+                  Votre conseil du jour · {dailyTipBanner.morningLine}
+                </p>
+                <p className="text-sm text-[#14191D] truncate">
+                  {dailyTipBanner.title}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setDailyTipBanner(null);
+                  navigate('news');
+                }}
+                className="min-h-[36px] px-3 py-1.5 bg-[#1C5D4E] hover:bg-[#164b3f] text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Lire le conseil
+              </button>
+              <button
+                type="button"
+                onClick={() => setDailyTipBanner(null)}
+                aria-label="Fermer la notification du conseil du jour"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#D2E2DA] bg-white text-[#4D5760] hover:text-[#14191D] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className={`flex-1 ${isLanding ? '' : 'pb-20 md:pb-8'}`}>
@@ -670,6 +803,7 @@ export default function App() {
               if (domain) setLearnDomain(domain);
               navigate('learn');
             }}
+            onOpenOnboarding={() => setOnboardingOpen(true)}
           />
         )}
 
@@ -727,6 +861,7 @@ export default function App() {
               try {
                 await adminSeedInitialCatalog(
                   state.practicalCourses,
+                  state.videoPacks,
                   state.mentors,
                   state.newsItems,
                 );
@@ -783,6 +918,34 @@ export default function App() {
                 setCloudError('Impossible de supprimer cette formation.');
               }
             }}
+            onAddPack={async (pack: VideoPack) => {
+              setCloudBusy(true);
+              setCloudError(null);
+              try {
+                await adminCreateVideoPack(pack);
+                setState((prev) => ({
+                  ...prev,
+                  videoPacks: [pack, ...prev.videoPacks],
+                }));
+                setCloudSeeded(true);
+              } catch {
+                setCloudError('Impossible d’enregistrer ce pack vidéo dans Firestore.');
+              } finally {
+                setCloudBusy(false);
+              }
+            }}
+            onDeletePack={async (id: string) => {
+              try {
+                await adminDeleteVideoPack(id);
+                setState((prev) => ({
+                  ...prev,
+                  videoPacks: prev.videoPacks.filter((p) => p.id !== id),
+                  unlockedPackIds: prev.unlockedPackIds.filter((pid) => pid !== id),
+                }));
+              } catch {
+                setCloudError('Impossible de supprimer ce pack vidéo.');
+              }
+            }}
             onAddTutor={async (tutor) => {
               setCloudBusy(true);
               setCloudError(null);
@@ -810,15 +973,21 @@ export default function App() {
                 setCloudError('Impossible de supprimer ce profil encadreur.');
               }
             }}
-            onUpdateTutorRate={async (id, rate) => {
+            onUpdateTutorRate={async (id, rateFcfa) => {
               setState((prev) => ({
                 ...prev,
                 mentors: prev.mentors.map((m) =>
-                  m.id === id ? { ...m, sessionRateEur: rate } : m,
+                  m.id === id
+                    ? {
+                        ...m,
+                        sessionRateFcfa: rateFcfa,
+                        sessionRateEur: toEurApproxFromFcfa(rateFcfa),
+                      }
+                    : m,
                 ),
               }));
               try {
-                await adminUpdateMentorRate(id, rate);
+                await adminUpdateMentorRate(id, rateFcfa);
               } catch {
                 setCloudError('Impossible de mettre à jour ce tarif.');
               }
@@ -951,10 +1120,19 @@ export default function App() {
       <OnboardingModal
         open={onboardingOpen}
         initialProfile={state.profile}
+        initialNotificationPrefs={state.notificationPrefs}
+        authUser={authUser}
+        authBusy={authBusy}
+        onSignInGoogle={handleSignInGoogle}
         onClose={() => setOnboardingOpen(false)}
-        onComplete={(updated, goToDiagnostic) => {
+        onComplete={(updated, updatedPrefs, goToDiagnostic) => {
           setState((prev) => {
-            const next: EspState = { ...prev, profile: updated, hasSeenLanding: true };
+            const next: EspState = {
+              ...prev,
+              profile: updated,
+              notificationPrefs: updatedPrefs,
+              hasSeenLanding: true,
+            };
             pushUserSummary(next, authUser);
             return next;
           });

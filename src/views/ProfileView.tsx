@@ -12,6 +12,11 @@ import { User } from 'firebase/auth';
 import { AppRoute, EspState } from '../types';
 import { DECLICS_ESP, POSSIBILITY_TRACKS, VIDEO_PACKS } from '../data/espData';
 import { describeLevelLabel } from '../services/synapterEngine';
+import {
+  formatFcfa,
+  getPaymentMethodMeta,
+  resolvePriceFcfa,
+} from '../utils/currency';
 
 interface ProfileViewProps {
   state: EspState;
@@ -190,7 +195,8 @@ export function ProfileView({
                       {bk.tutorName} · {bk.slotLabel}
                     </div>
                     <div className="text-xs text-[#6C757D] mt-0.5">
-                      {bk.format} · {bk.priceEur === 0 ? 'Gratuit' : `${bk.priceEur} €`} ·{' '}
+                      {bk.format} ·{' '}
+                      {formatFcfa(resolvePriceFcfa(bk.priceFcfa, bk.priceEur))} ·{' '}
                       <span
                         className={
                           bk.status === 'Confirmée' ? 'text-[#1C5D4E]' : 'text-[#7D2E24]'
@@ -199,6 +205,13 @@ export function ProfileView({
                         {bk.status}
                       </span>
                     </div>
+                    {bk.paymentMethod && bk.paymentRef && (
+                      <div className="text-[11px] text-[#6C757D] mt-0.5 font-mono">
+                        {getPaymentMethodMeta(bk.paymentMethod)?.shortLabel ?? bk.paymentMethod} ·{' '}
+                        {bk.paymentRef}
+                        {bk.paymentStatus ? ` · ${bk.paymentStatus}` : ''}
+                      </div>
+                    )}
                   </div>
                   {bk.status === 'Confirmée' && (
                     <button
@@ -229,8 +242,14 @@ export function ProfileView({
             </h2>
             <p className="text-sm text-[#4D5760] leading-relaxed">
               {state.tutorAccount?.enabled
-                ? `${state.tutorAccount.specialty} · ${state.tutorAccount.sessionRateEur} € / h · ${state.tutorAccount.availability}`
-                : 'Ouvrez votre fiche encadreur, définissez vos créneaux et suivez vos séances et revenus estimés (85 % net tuteur).'}
+                ? `${state.tutorAccount.specialty} · ${formatFcfa(
+                    resolvePriceFcfa(
+                      state.tutorAccount.sessionRateFcfa,
+                      state.tutorAccount.sessionRateEur,
+                    ),
+                    { perHour: true },
+                  )} · ${state.tutorAccount.availability}`
+                : 'Ouvrez votre fiche encadreur, définissez vos créneaux et suivez vos séances et revenus estimés en FCFA (85 % net tuteur).'}
             </p>
             {unlockedPacks.length > 0 && (
               <div className="text-xs text-[#6C757D] pt-2 border-t border-[#E2DFD7]">

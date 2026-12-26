@@ -13,11 +13,14 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  LearnerPersona,
   MentorProfile,
   NewsCategory,
   NewsItem,
+  PaymentMethodId,
   PracticalCourse,
   TutorBooking,
+  VideoPack,
 } from '../types';
 import {
   auth,
@@ -25,11 +28,16 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
+import { safeExternalUrl } from '../utils/personalization';
+import { toEurApproxFromFcfa } from '../utils/currency';
 
 export interface CloudUserMember {
   uid: string;
   displayName: string;
   roleLabel: string;
+  persona?: LearnerPersona;
+  specialty?: string;
+  goal?: string;
   weeklyHours: number;
   enrolledCourseIds: string[];
   unlockedPackIds: string[];
@@ -54,12 +62,16 @@ const clampStr = (s: string, max: number) => s.trim().slice(0, max);
 // ------------------------------------------------------------------
 export async function fetchPublicCatalog(): Promise<{
   courses: PracticalCourse[];
+  videoPacks: VideoPack[];
   mentors: MentorProfile[];
   news: NewsItem[];
 }> {
-  const [coursesSnap, mentorsSnap, newsSnap] = await Promise.all([
+  const [coursesSnap, packsSnap, mentorsSnap, newsSnap] = await Promise.all([
     getDocs(query(collection(db, 'practicalCourses'), limit(60))).catch((err) =>
       handleFirestoreError(err, OperationType.LIST, 'practicalCourses'),
+    ),
+    getDocs(query(collection(db, 'videoPacks'), limit(40))).catch((err) =>
+      handleFirestoreError(err, OperationType.LIST, 'videoPacks'),
     ),
     getDocs(query(collection(db, 'mentors'), limit(50))).catch((err) =>
       handleFirestoreError(err, OperationType.LIST, 'mentors'),
@@ -80,10 +92,48 @@ export async function fetchPublicCatalog(): Promise<{
       learnersCount: Number(x.learnersCount ?? 0),
       level: x.level,
       priceEur: Number(x.priceEur ?? 0),
+      priceFcfa: typeof x.priceFcfa === 'number' ? x.priceFcfa : undefined,
       featured: Boolean(x.featured),
       iconKey: x.iconKey ?? 'compass',
       summary: String(x.summary ?? ''),
       audience: String(x.audience ?? ''),
+      videoUrl: typeof x.videoUrl === 'string' ? x.videoUrl : undefined,
+      targetPersonas: Array.isArray(x.targetPersonas)
+        ? (x.targetPersonas as LearnerPersona[])
+        : undefined,
+    };
+  });
+
+  const videoPacks: VideoPack[] = packsSnap.docs.map((d) => {
+    const x = d.data();
+    const outcomes = Array.isArray(x.outcomes) ? x.outcomes.map(String) : [];
+    const safeUrl = typeof x.videoUrl === 'string' ? x.videoUrl : undefined;
+    return {
+      id: d.id,
+      title: String(x.title ?? ''),
+      pillar: x.pillar ?? 'apprendre',
+      instructor: String(x.instructor ?? ''),
+      instructorRole: String(x.instructorRole ?? ''),
+      level: x.level ?? 'Débutant',
+      totalDuration: String(x.totalDuration ?? '3 h'),
+      videosCount: Number(x.videosCount ?? 1),
+      priceEur: Number(x.priceEur ?? 0),
+      priceFcfa: typeof x.priceFcfa === 'number' ? x.priceFcfa : undefined,
+      imageKey: x.imageKey ?? 'learn',
+      summary: String(x.summary ?? ''),
+      outcomes,
+      includesTutorSession: Boolean(x.includesTutorSession),
+      videoUrl: safeUrl,
+      targetPersonas: Array.isArray(x.targetPersonas)
+        ? (x.targetPersonas as LearnerPersona[])
+        : undefined,
+      chapters: outcomes.map((o, idx) => ({
+        id: `${d.id}-ch-${idx + 1}`,
+        title: o,
+        duration: idx === 0 ? String(x.totalDuration ?? '20 min') : 'Module pratique',
+        format: idx === outcomes.length - 1 ? 'Fiche PDF' : 'Vidéo',
+        summary: String(x.summary ?? ''),
+      })),
     };
   });
 
@@ -97,6 +147,7 @@ export async function fetchPublicCatalog(): Promise<{
       approach: String(x.approach ?? ''),
       availability: String(x.availability ?? ''),
       sessionRateEur: Number(x.sessionRateEur ?? 0),
+      sessionRateFcfa: typeof x.sessionRateFcfa === 'number' ? x.sessionRateFcfa : undefined,
       discoveryFree: Boolean(x.discoveryFree),
       experienceYears: Number(x.experienceYears ?? 0),
       nextSlots: Array.isArray(x.nextSlots) ? x.nextSlots.map(String) : [],
@@ -114,10 +165,13 @@ export async function fetchPublicCatalog(): Promise<{
       actionTip: String(x.actionTip ?? ''),
       publishedLabel: String(x.publishedLabel ?? ''),
       relatedDomain: x.relatedDomain ?? undefined,
+      targetPersonas: Array.isArray(x.targetPersonas)
+        ? (x.targetPersonas as LearnerPersona[])
+        : undefined,
     };
   });
 
-  return { courses, mentors, news };
+  return { courses, videoPacks, mentors, news };
 }
 
 // ------------------------------------------------------------------
@@ -127,7 +181,7 @@ export async function adminCreateCourse(course: PracticalCourse): Promise<void> 
   const id = cleanId(course.id);
   const path = `practicalCourses/${id}`;
   try {
-    await setDoc(doc(db, 'practicalCourses', id), {
+    const payload: Record<string, unknown> = {
       title: clampStr(course.title, 140),
       domain: course.domain,
       instructor: clampStr(course.instructor, 100),
@@ -141,7 +195,16 @@ export async function adminCreateCourse(course: PracticalCourse): Promise<void> 
       audience: clampStr(course.audience, 200),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof course.priceFcfa === 'number' && Number.isFinite(course.priceFcfa)) {
+      payload.priceFcfa = Math.max(0, Math.min(5000000, Math.round(course.priceFcfa)));
+    }
+    const validUrl = safeExternalUrl(course.videoUrl);
+    if (validUrl) payload.videoUrl = clampStr(validUrl, 400);
+    if (course.targetPersonas && course.targetPersonas.length > 0) {
+      payload.targetPersonas = course.targetPersonas.slice(0, 6);
+    }
+    await setDoc(doc(db, 'practicalCourses', id), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -170,11 +233,57 @@ export async function adminDeleteCourse(idRaw: string): Promise<void> {
   }
 }
 
+export async function adminCreateVideoPack(pack: VideoPack): Promise<void> {
+  const id = cleanId(pack.id);
+  const path = `videoPacks/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      title: clampStr(pack.title, 140),
+      pillar: pack.pillar,
+      instructor: clampStr(pack.instructor, 100),
+      instructorRole: clampStr(pack.instructorRole || 'Formateur ESP', 120),
+      level: pack.level,
+      totalDuration: clampStr(pack.totalDuration || '3 h', 40),
+      videosCount: Math.max(1, Math.min(200, Number(pack.videosCount) || 1)),
+      priceEur: Math.max(0, Math.min(10000, Number(pack.priceEur) || 0)),
+      imageKey: pack.imageKey,
+      summary: clampStr(pack.summary, 600),
+      outcomes: (pack.outcomes.length > 0 ? pack.outcomes : ['Comprendre les bases essentielles'])
+        .slice(0, 8)
+        .map((s) => clampStr(s, 160)),
+      includesTutorSession: Boolean(pack.includesTutorSession),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof pack.priceFcfa === 'number' && Number.isFinite(pack.priceFcfa)) {
+      payload.priceFcfa = Math.max(0, Math.min(5000000, Math.round(pack.priceFcfa)));
+    }
+    const validUrl = safeExternalUrl(pack.videoUrl);
+    if (validUrl) payload.videoUrl = clampStr(validUrl, 400);
+    if (pack.targetPersonas && pack.targetPersonas.length > 0) {
+      payload.targetPersonas = pack.targetPersonas.slice(0, 6);
+    }
+    await setDoc(doc(db, 'videoPacks', id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function adminDeleteVideoPack(idRaw: string): Promise<void> {
+  const id = cleanId(idRaw);
+  const path = `videoPacks/${id}`;
+  try {
+    await deleteDoc(doc(db, 'videoPacks', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export async function adminCreateMentor(mentor: MentorProfile): Promise<void> {
   const id = cleanId(mentor.id);
   const path = `mentors/${id}`;
   try {
-    await setDoc(doc(db, 'mentors', id), {
+    const payload: Record<string, unknown> = {
       name: clampStr(mentor.name, 100),
       role: clampStr(mentor.role, 120),
       focusAreas: mentor.focusAreas.slice(0, 8).map((s) => clampStr(s, 60)),
@@ -188,18 +297,24 @@ export async function adminCreateMentor(mentor: MentorProfile): Promise<void> {
         .map((s) => clampStr(s, 60)),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof mentor.sessionRateFcfa === 'number' && Number.isFinite(mentor.sessionRateFcfa)) {
+      payload.sessionRateFcfa = Math.max(0, Math.min(2500000, Math.round(mentor.sessionRateFcfa)));
+    }
+    await setDoc(doc(db, 'mentors', id), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
-export async function adminUpdateMentorRate(idRaw: string, rate: number): Promise<void> {
+export async function adminUpdateMentorRate(idRaw: string, rateFcfa: number): Promise<void> {
   const id = cleanId(idRaw);
   const path = `mentors/${id}`;
+  const safeFcfa = Math.max(0, Math.min(2500000, Math.round(Number(rateFcfa) || 0)));
   try {
     await updateDoc(doc(db, 'mentors', id), {
-      sessionRateEur: Math.max(0, Math.min(5000, Number(rate) || 0)),
+      sessionRateFcfa: safeFcfa,
+      sessionRateEur: Math.max(0, Math.min(5000, toEurApproxFromFcfa(safeFcfa))),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -231,8 +346,9 @@ export async function adminCreateNews(item: NewsItem): Promise<void> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (item.relatedDomain) {
-      payload.relatedDomain = item.relatedDomain;
+    if (item.relatedDomain) payload.relatedDomain = item.relatedDomain;
+    if (item.targetPersonas && item.targetPersonas.length > 0) {
+      payload.targetPersonas = item.targetPersonas.slice(0, 6);
     }
     await setDoc(doc(db, 'newsItems', id), payload);
   } catch (err) {
@@ -252,6 +368,7 @@ export async function adminDeleteNews(idRaw: string): Promise<void> {
 
 export async function adminSeedInitialCatalog(
   courses: PracticalCourse[],
+  videoPacks: VideoPack[],
   mentors: MentorProfile[],
   news: NewsItem[],
 ): Promise<void> {
@@ -259,7 +376,7 @@ export async function adminSeedInitialCatalog(
     const batch = writeBatch(db);
     courses.slice(0, 10).forEach((course) => {
       const id = cleanId(course.id);
-      batch.set(doc(db, 'practicalCourses', id), {
+      const payload: Record<string, unknown> = {
         title: clampStr(course.title, 140),
         domain: course.domain,
         instructor: clampStr(course.instructor, 100),
@@ -273,11 +390,48 @@ export async function adminSeedInitialCatalog(
         audience: clampStr(course.audience, 200),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      const validUrl = safeExternalUrl(course.videoUrl);
+      if (typeof course.priceFcfa === 'number' && Number.isFinite(course.priceFcfa)) {
+        payload.priceFcfa = Math.max(0, Math.min(5000000, Math.round(course.priceFcfa)));
+      }
+      if (validUrl) payload.videoUrl = clampStr(validUrl, 400);
+      if (course.targetPersonas && course.targetPersonas.length > 0) {
+        payload.targetPersonas = course.targetPersonas.slice(0, 6);
+      }
+      batch.set(doc(db, 'practicalCourses', id), payload);
+    });
+    videoPacks.slice(0, 8).forEach((pack) => {
+      const id = cleanId(pack.id);
+      const payload: Record<string, unknown> = {
+        title: clampStr(pack.title, 140),
+        pillar: pack.pillar,
+        instructor: clampStr(pack.instructor, 100),
+        instructorRole: clampStr(pack.instructorRole, 120),
+        level: pack.level,
+        totalDuration: clampStr(pack.totalDuration, 40),
+        videosCount: Math.max(1, Number(pack.videosCount) || 1),
+        priceEur: Math.max(0, Number(pack.priceEur) || 0),
+        imageKey: pack.imageKey,
+        summary: clampStr(pack.summary, 600),
+        outcomes: pack.outcomes.slice(0, 8),
+        includesTutorSession: Boolean(pack.includesTutorSession),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (typeof pack.priceFcfa === 'number' && Number.isFinite(pack.priceFcfa)) {
+        payload.priceFcfa = Math.max(0, Math.min(5000000, Math.round(pack.priceFcfa)));
+      }
+      const validUrl = safeExternalUrl(pack.videoUrl);
+      if (validUrl) payload.videoUrl = clampStr(validUrl, 400);
+      if (pack.targetPersonas && pack.targetPersonas.length > 0) {
+        payload.targetPersonas = pack.targetPersonas.slice(0, 6);
+      }
+      batch.set(doc(db, 'videoPacks', id), payload);
     });
     mentors.slice(0, 10).forEach((mentor) => {
       const id = cleanId(mentor.id);
-      batch.set(doc(db, 'mentors', id), {
+      const payload: Record<string, unknown> = {
         name: clampStr(mentor.name, 100),
         role: clampStr(mentor.role, 120),
         focusAreas: mentor.focusAreas.slice(0, 8),
@@ -289,7 +443,11 @@ export async function adminSeedInitialCatalog(
         nextSlots: mentor.nextSlots.slice(0, 8),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (typeof mentor.sessionRateFcfa === 'number' && Number.isFinite(mentor.sessionRateFcfa)) {
+        payload.sessionRateFcfa = Math.max(0, Math.min(2500000, Math.round(mentor.sessionRateFcfa)));
+      }
+      batch.set(doc(db, 'mentors', id), payload);
     });
     news.slice(0, 10).forEach((item) => {
       const id = cleanId(item.id);
@@ -304,6 +462,9 @@ export async function adminSeedInitialCatalog(
         updatedAt: serverTimestamp(),
       };
       if (item.relatedDomain) payload.relatedDomain = item.relatedDomain;
+      if (item.targetPersonas && item.targetPersonas.length > 0) {
+        payload.targetPersonas = item.targetPersonas.slice(0, 6);
+      }
       batch.set(doc(db, 'newsItems', id), payload);
     });
     await batch.commit();
@@ -338,6 +499,21 @@ export async function createCloudBooking(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (typeof booking.priceFcfa === 'number' && Number.isFinite(booking.priceFcfa)) {
+      payload.priceFcfa = Math.max(0, Math.min(2500000, Math.round(booking.priceFcfa)));
+    }
+    if (booking.paymentMethod) {
+      payload.paymentMethod = booking.paymentMethod;
+    }
+    if (booking.paymentRef) {
+      payload.paymentRef = clampStr(booking.paymentRef, 40);
+    }
+    if (booking.paymentPhoneMasked) {
+      payload.paymentPhoneMasked = clampStr(booking.paymentPhoneMasked, 30);
+    }
+    if (booking.paymentStatus) {
+      payload.paymentStatus = booking.paymentStatus;
+    }
     if (booking.attachedDiagnosticSummary) {
       payload.attachedDiagnosticSummary = clampStr(booking.attachedDiagnosticSummary, 500);
     }
@@ -377,6 +553,12 @@ export async function fetchUserBookings(uid: string): Promise<CloudBooking[]> {
         format: x.format,
         slotLabel: String(x.slotLabel ?? ''),
         priceEur: Number(x.priceEur ?? 0),
+        priceFcfa: typeof x.priceFcfa === 'number' ? x.priceFcfa : undefined,
+        paymentMethod: x.paymentMethod as PaymentMethodId | undefined,
+        paymentRef: typeof x.paymentRef === 'string' ? x.paymentRef : undefined,
+        paymentPhoneMasked:
+          typeof x.paymentPhoneMasked === 'string' ? x.paymentPhoneMasked : undefined,
+        paymentStatus: x.paymentStatus as TutorBooking['paymentStatus'],
         attachedDiagnosticSummary: x.attachedDiagnosticSummary ?? undefined,
         note: String(x.note ?? ''),
         status: x.status,
@@ -404,6 +586,12 @@ export async function adminFetchAllBookings(): Promise<CloudBooking[]> {
         format: x.format,
         slotLabel: String(x.slotLabel ?? ''),
         priceEur: Number(x.priceEur ?? 0),
+        priceFcfa: typeof x.priceFcfa === 'number' ? x.priceFcfa : undefined,
+        paymentMethod: x.paymentMethod as PaymentMethodId | undefined,
+        paymentRef: typeof x.paymentRef === 'string' ? x.paymentRef : undefined,
+        paymentPhoneMasked:
+          typeof x.paymentPhoneMasked === 'string' ? x.paymentPhoneMasked : undefined,
+        paymentStatus: x.paymentStatus as TutorBooking['paymentStatus'],
         attachedDiagnosticSummary: x.attachedDiagnosticSummary ?? undefined,
         note: String(x.note ?? ''),
         status: x.status,
@@ -426,7 +614,7 @@ export async function syncUserMemberProfile(member: CloudUserMember): Promise<vo
   try {
     const ref = doc(db, 'users', uid);
     const snap = await getDoc(ref);
-    const shared = {
+    const shared: Record<string, unknown> = {
       displayName: clampStr(member.displayName || 'Apprenant ESP', 100),
       roleLabel: clampStr(member.roleLabel || 'Explorateur ESP', 120),
       weeklyHours: Math.max(0, Math.min(168, Number(member.weeklyHours) || 0)),
@@ -438,6 +626,13 @@ export async function syncUserMemberProfile(member: CloudUserMember): Promise<vo
       notificationTopics: member.notificationTopics.slice(0, 10),
       updatedAt: serverTimestamp(),
     };
+    if (member.persona) shared.persona = member.persona;
+    if (member.specialty !== undefined && member.specialty.trim()) {
+      shared.specialty = clampStr(member.specialty, 120);
+    }
+    if (member.goal !== undefined && member.goal.trim()) {
+      shared.goal = clampStr(member.goal, 240);
+    }
     if (snap.exists()) {
       await updateDoc(ref, shared);
     } else {
@@ -461,6 +656,9 @@ export async function fetchUserMemberProfile(uid: string): Promise<CloudUserMemb
       uid: String(x.uid ?? uid),
       displayName: String(x.displayName ?? ''),
       roleLabel: String(x.roleLabel ?? ''),
+      persona: x.persona as LearnerPersona | undefined,
+      specialty: typeof x.specialty === 'string' ? x.specialty : undefined,
+      goal: typeof x.goal === 'string' ? x.goal : undefined,
       weeklyHours: Number(x.weeklyHours ?? 6),
       enrolledCourseIds: Array.isArray(x.enrolledCourseIds) ? x.enrolledCourseIds.map(String) : [],
       unlockedPackIds: Array.isArray(x.unlockedPackIds) ? x.unlockedPackIds.map(String) : [],
@@ -485,6 +683,9 @@ export async function adminFetchMembers(): Promise<CloudUserMember[]> {
         uid: d.id,
         displayName: String(x.displayName ?? ''),
         roleLabel: String(x.roleLabel ?? ''),
+        persona: x.persona as LearnerPersona | undefined,
+        specialty: typeof x.specialty === 'string' ? x.specialty : undefined,
+        goal: typeof x.goal === 'string' ? x.goal : undefined,
         weeklyHours: Number(x.weeklyHours ?? 0),
         enrolledCourseIds: Array.isArray(x.enrolledCourseIds) ? x.enrolledCourseIds.map(String) : [],
         unlockedPackIds: Array.isArray(x.unlockedPackIds) ? x.unlockedPackIds.map(String) : [],

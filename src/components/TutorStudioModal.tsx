@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
 import { EspState, TutorAccount } from '../types';
+import {
+  formatFcfa,
+  resolvePriceFcfa,
+  roundToNearest500,
+  toEurApproxFromFcfa,
+} from '../utils/currency';
 
 interface TutorStudioModalProps {
   open: boolean;
@@ -25,7 +31,11 @@ export function TutorStudioModal({
   const [focusText, setFocusText] = useState(
     existing?.focusAreas.join(', ') ?? 'Méthode de travail, Organisation, Projets',
   );
-  const [rateEur, setRateEur] = useState(existing?.sessionRateEur ?? 30);
+  const [rateFcfa, setRateFcfa] = useState(
+    existing
+      ? resolvePriceFcfa(existing.sessionRateFcfa, existing.sessionRateEur)
+      : 15000,
+  );
   const [availability, setAvailability] = useState(
     existing?.availability ?? 'Mardi & samedi · visio',
   );
@@ -40,11 +50,15 @@ export function TutorStudioModal({
   const tutorBookings = state.bookings.filter(
     (b) => b.tutorId === tutorId && b.status === 'Confirmée',
   );
-  const grossRevenue = tutorBookings.reduce((sum, b) => sum + b.priceEur, 0);
-  const netEstimated = Math.round(grossRevenue * (1 - PLATFORM_FEE_RATIO));
+  const grossRevenueFcfa = tutorBookings.reduce(
+    (sum, b) => sum + resolvePriceFcfa(b.priceFcfa, b.priceEur),
+    0,
+  );
+  const netEstimatedFcfa = roundToNearest500(grossRevenueFcfa * (1 - PLATFORM_FEE_RATIO));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const safeFcfa = Math.max(1000, Math.round(Number(rateFcfa) || 15000));
     const account: TutorAccount = {
       enabled: true,
       tutorId,
@@ -56,7 +70,8 @@ export function TutorStudioModal({
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean),
-      sessionRateEur: Math.max(10, Number(rateEur) || 30),
+      sessionRateEur: toEurApproxFromFcfa(safeFcfa),
+      sessionRateFcfa: safeFcfa,
       availability: availability.trim() || 'Sur rendez-vous',
       nextSlots: slotsText
         .split(',')
@@ -111,14 +126,14 @@ export function TutorStudioModal({
             </div>
             <div>
               <div className="text-xs text-[#6C757D]">Revenu brut</div>
-              <div className="font-mono text-xl font-medium text-[#14191D] tabular-nums mt-0.5">
-                {grossRevenue} €
+              <div className="font-mono text-base sm:text-lg font-medium text-[#14191D] tabular-nums mt-0.5">
+                {formatFcfa(grossRevenueFcfa, { freeLabel: '0 FCFA' })}
               </div>
             </div>
             <div>
               <div className="text-xs text-[#6C757D]">Net estimé (85%)</div>
-              <div className="font-mono text-xl font-medium text-[#1C5D4E] tabular-nums mt-0.5">
-                {netEstimated} €
+              <div className="font-mono text-base sm:text-lg font-medium text-[#1C5D4E] tabular-nums mt-0.5">
+                {formatFcfa(netEstimatedFcfa, { freeLabel: '0 FCFA' })}
               </div>
             </div>
           </div>
@@ -140,15 +155,16 @@ export function TutorStudioModal({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#14191D] mb-1">
-                  Tarif 60 min (€)
+                  Tarif 60 min (FCFA)
                 </label>
                 <input
                   type="number"
-                  min={10}
-                  max={250}
+                  min={1000}
+                  max={500000}
+                  step={500}
                   required
-                  value={rateEur}
-                  onChange={(e) => setRateEur(Number(e.target.value))}
+                  value={rateFcfa}
+                  onChange={(e) => setRateFcfa(Number(e.target.value))}
                   className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
                 />
               </div>

@@ -23,6 +23,7 @@
         "learnersCount": { "type": "number" },
         "level": { "type": "string", "enum": ["Débutant", "Intermédiaire", "Avancé"] },
         "priceEur": { "type": "number" },
+        "priceFcfa": { "type": "number" },
         "featured": { "type": "boolean" },
         "iconKey": {
           "type": "string",
@@ -30,6 +31,8 @@
         },
         "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
         "audience": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "videoUrl": { "type": "string", "maxLength": 400 },
+        "targetPersonas": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -60,6 +63,7 @@
         "approach": { "type": "string", "minLength": 2, "maxLength": 600 },
         "availability": { "type": "string", "minLength": 2, "maxLength": 120 },
         "sessionRateEur": { "type": "number" },
+        "sessionRateFcfa": { "type": "number" },
         "discoveryFree": { "type": "boolean" },
         "experienceYears": { "type": "number" },
         "nextSlots": { "type": "array" },
@@ -112,6 +116,7 @@
             "Organisation"
           ]
         },
+        "targetPersonas": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -142,6 +147,17 @@
         },
         "slotLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
         "priceEur": { "type": "number" },
+        "priceFcfa": { "type": "number" },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["mtn_momo", "orange_money", "express_union", "wave", "card"]
+        },
+        "paymentRef": { "type": "string", "maxLength": 40 },
+        "paymentPhoneMasked": { "type": "string", "maxLength": 30 },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["Gratuit", "En attente de validation", "Payé"]
+        },
         "attachedDiagnosticSummary": { "type": "string", "maxLength": 500 },
         "note": { "type": "string", "maxLength": 800 },
         "status": { "type": "string", "enum": ["Confirmée", "Annulée"] },
@@ -171,6 +187,12 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "roleLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "persona": {
+          "type": "string",
+          "enum": ["eleve", "etudiant", "entrepreneur", "professionnel", "createur"]
+        },
+        "specialty": { "type": "string", "maxLength": 120 },
+        "goal": { "type": "string", "maxLength": 240 },
         "weeklyHours": { "type": "number" },
         "enrolledCourseIds": { "type": "array" },
         "unlockedPackIds": { "type": "array" },
@@ -195,12 +217,56 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "VideoPack": {
+      "title": "VideoPack",
+      "description": "Pack vidéo pratique publié dans 100% Academy.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "pillar": { "type": "string", "enum": ["apprendre", "faire", "creer"] },
+        "instructor": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "instructorRole": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "level": { "type": "string", "enum": ["Débutant", "Intermédiaire", "Complet"] },
+        "totalDuration": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "videosCount": { "type": "number" },
+        "priceEur": { "type": "number" },
+        "priceFcfa": { "type": "number" },
+        "imageKey": { "type": "string", "enum": ["learn", "build", "community", "declic", "hero"] },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "outcomes": { "type": "array" },
+        "includesTutorSession": { "type": "boolean" },
+        "videoUrl": { "type": "string", "maxLength": 400 },
+        "targetPersonas": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "pillar",
+        "instructor",
+        "instructorRole",
+        "level",
+        "totalDuration",
+        "videosCount",
+        "priceEur",
+        "imageKey",
+        "summary",
+        "outcomes",
+        "includesTutorSession",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/practicalCourses/{courseId}": {
       "schema": { "$ref": "#/entities/PracticalCourse" },
       "description": "Catalogue public de formations pratiques, géré uniquement par l'administrateur."
+    },
+    "/videoPacks/{packId}": {
+      "schema": { "$ref": "#/entities/VideoPack" },
+      "description": "Catalogue public des packs vidéo, géré uniquement par l'administrateur."
     },
     "/mentors/{mentorId}": {
       "schema": { "$ref": "#/entities/MentorProfile" },

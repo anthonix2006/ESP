@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MessageSquare, Plus, Calendar, UserPlus } from 'lucide-react';
 import { CommunityPost, EspState, MentorProfile } from '../types';
+import { formatFcfa, resolvePriceFcfa } from '../utils/currency';
 
 interface CommunityViewProps {
   state: EspState;
@@ -289,7 +290,10 @@ export function CommunityView({
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-mono text-sm font-medium text-[#14191D] tabular-nums">
-                        {mentor.sessionRateEur} € / h
+                        {formatFcfa(
+                          resolvePriceFcfa(mentor.sessionRateFcfa, mentor.sessionRateEur),
+                          { perHour: true },
+                        )}
                       </div>
                       {mentor.discoveryFree && (
                         <div className="text-[11px] font-medium text-[#1C5D4E]">

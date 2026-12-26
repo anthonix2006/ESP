@@ -649,6 +649,7 @@ export const INITIAL_MENTORS: MentorProfile[] = [
     approach: 'Échanges structurés pour clarifier vos questionnements et bâtir une méthode de travail rigoureuse.',
     availability: 'Mardi & jeudi soir · visio',
     sessionRateEur: 35,
+    sessionRateFcfa: 15000,
     discoveryFree: true,
     experienceYears: 9,
     nextSlots: ['Mar. 18h00', 'Jeu. 18h30', 'Sam. 10h00'],
@@ -661,6 +662,7 @@ export const INITIAL_MENTORS: MentorProfile[] = [
     approach: 'Aide à découper un projet ambitieux en jalons concrets et à documenter vos réalisations.',
     availability: 'Mercredi & samedi · visio',
     sessionRateEur: 40,
+    sessionRateFcfa: 18000,
     discoveryFree: false,
     experienceYears: 7,
     nextSlots: ['Mer. 19h00', 'Ven. 17h30', 'Sam. 14h00'],
@@ -673,6 +675,7 @@ export const INITIAL_MENTORS: MentorProfile[] = [
     approach: 'Accompagne celles et ceux qui souhaitent transmettre, sans imposer une trajectoire entrepreneuriale.',
     availability: 'Lundi & vendredi · visio',
     sessionRateEur: 30,
+    sessionRateFcfa: 12000,
     discoveryFree: true,
     experienceYears: 11,
     nextSlots: ['Lun. 17h30', 'Mer. 16h00', 'Ven. 14h30'],
@@ -685,6 +688,7 @@ export const INITIAL_MENTORS: MentorProfile[] = [
     approach: 'Aide à sortir de la surcharge et à installer des routines simples compatibles avec des études ou un emploi.',
     availability: 'Mardi & samedi · visio',
     sessionRateEur: 28,
+    sessionRateFcfa: 10000,
     discoveryFree: true,
     experienceYears: 6,
     nextSlots: ['Mar. 19h30', 'Jeu. 12h30', 'Sam. 09h30'],
@@ -702,6 +706,7 @@ export const VIDEO_PACKS: VideoPack[] = [
     totalDuration: '3h40',
     videosCount: 8,
     priceEur: 29,
+    priceFcfa: 12000,
     imageKey: 'learn',
     summary:
       'Série vidéo complète pour passer de la relecture passive à la mémorisation active, structurer vos fiches et gagner en autonomie dans vos études ou auto-formations.',
@@ -752,6 +757,7 @@ export const VIDEO_PACKS: VideoPack[] = [
     totalDuration: '4h15',
     videosCount: 10,
     priceEur: 39,
+    priceFcfa: 15000,
     imageKey: 'declic',
     summary:
       'De la récupération mentale à la revue hebdomadaire en 15 minutes : tout ce qu’il faut pour installer un rythme réaliste sans tomber dans l’obsession de productivité.',
@@ -802,6 +808,7 @@ export const VIDEO_PACKS: VideoPack[] = [
     totalDuration: '5h10',
     videosCount: 12,
     priceEur: 49,
+    priceFcfa: 20000,
     imageKey: 'build',
     summary:
       'Une formation vidéo pragmatique pour formuler un vrai problème, découper un projet ambitieux en jalons de 7 jours, tester un prototype et documenter son portfolio.',
@@ -852,6 +859,7 @@ export const VIDEO_PACKS: VideoPack[] = [
     totalDuration: '3h15',
     videosCount: 7,
     priceEur: 34,
+    priceFcfa: 12500,
     imageKey: 'community',
     summary:
       'Pensé pour les enseignants, étudiants avancés et futurs formateurs souhaitant concevoir des supports clairs, animer un atelier ou préparer une première offre d’accompagnement.',
@@ -889,6 +897,24 @@ export const VIDEO_PACKS: VideoPack[] = [
 
 export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
   {
+    id: 'pc-maths',
+    title: 'Soutien Mathématiques : fonctions, probabilités & méthode',
+    domain: 'Soutien & Langues',
+    instructor: 'Marc-Antoine Diallo',
+    hoursLabel: '18 h',
+    learnersCount: 1420,
+    level: 'Débutant',
+    priceEur: 0,
+    priceFcfa: 0,
+    featured: true,
+    iconKey: 'compass',
+    summary:
+      'Comprendre visuellement les fonctions, équations, dérivées et probabilités grâce à des vidéos courtes et des exercices progressifs.',
+    audience: 'Élèves de collège/lycée et étudiants en sciences ou mathématiques.',
+    videoUrl: 'https://fr.khanacademy.org/math',
+    targetPersonas: ['eleve', 'etudiant'],
+  },
+  {
     id: 'pc-react',
     title: 'Maîtriser React : des bases aux applications complètes',
     domain: 'Tech & Dev',
@@ -897,11 +923,14 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 2450,
     level: 'Intermédiaire',
     priceEur: 35,
+    priceFcfa: 15000,
     featured: true,
     iconKey: 'code',
     summary:
       'Construire des interfaces web modernes, réactives et bien structurées avec React et TypeScript à travers des projets réels.',
     audience: 'Étudiants en informatique, reconversions et développeurs juniors.',
+    videoUrl: 'https://fr.react.dev/learn',
+    targetPersonas: ['etudiant', 'professionnel'],
   },
   {
     id: 'pc-webdesign',
@@ -912,11 +941,14 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 1850,
     level: 'Débutant',
     priceEur: 25,
+    priceFcfa: 10000,
     featured: true,
     iconKey: 'palette',
     summary:
       'Comprendre la hiérarchie visuelle, la typographie, les couleurs et concevoir des pages claires sur mobile comme sur ordinateur.',
     audience: 'Créatifs, entrepreneurs, étudiants et porteurs de projet.',
+    videoUrl: 'https://www.youtube.com/results?search_query=cours+design+ux+ui+debutant+francais',
+    targetPersonas: ['createur', 'entrepreneur', 'etudiant'],
   },
   {
     id: 'pc-python',
@@ -927,11 +959,14 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 3200,
     level: 'Intermédiaire',
     priceEur: 45,
-    featured: true,
+    priceFcfa: 20000,
+    featured: false,
     iconKey: 'database',
     summary:
       'Manipuler des jeux de données concrets, visualiser des tendances et automatiser vos analyses avec Python et ses outils essentiels.',
     audience: 'Étudiants scientifiques, analystes et curieux des données.',
+    videoUrl: 'https://fr.khanacademy.org/computing/computer-programming',
+    targetPersonas: ['etudiant', 'professionnel'],
   },
   {
     id: 'pc-beauty',
@@ -942,11 +977,14 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 940,
     level: 'Débutant',
     priceEur: 19,
+    priceFcfa: 7500,
     featured: false,
     iconKey: 'sparkles',
     summary:
       'Identifier son type de peau, comprendre la lecture d’une étiquette cosmétique et bâtir une routine simple, saine et économique.',
     audience: 'Toute personne souhaitant des bases fiables et pratiques au quotidien.',
+    videoUrl: 'https://www.youtube.com/results?search_query=routine+soin+visage+simple+dermatologue',
+    targetPersonas: ['createur', 'eleve'],
   },
   {
     id: 'pc-business',
@@ -957,11 +995,14 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 1320,
     level: 'Intermédiaire',
     priceEur: 39,
+    priceFcfa: 15000,
     featured: false,
     iconKey: 'briefcase',
     summary:
       'Clarifier sa proposition de valeur, structurer son prix et communiquer utilement pour faire évoluer une activité existante ou lancer un test.',
     audience: 'Entrepreneurs, indépendants et commerçants souhaitant se moderniser.',
+    videoUrl: 'https://www.youtube.com/results?search_query=strategie+offre+entrepreneur+debutant',
+    targetPersonas: ['entrepreneur', 'professionnel'],
   },
   {
     id: 'pc-english',
@@ -972,11 +1013,14 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 1680,
     level: 'Débutant',
     priceEur: 0,
+    priceFcfa: 0,
     featured: false,
     iconKey: 'languages',
     summary:
       'Débloquer l’expression orale pour les études, les entretiens, les présentations et la collaboration internationale grâce à la pratique régulière.',
     audience: 'Étudiants, candidats en entretien et professionnels.',
+    videoUrl: 'https://www.youtube.com/results?search_query=apprendre+anglais+oral+debutant',
+    targetPersonas: ['eleve', 'etudiant', 'professionnel'],
   },
   {
     id: 'pc-esp-method',
@@ -987,15 +1031,29 @@ export const INITIAL_PRACTICAL_COURSES: PracticalCourse[] = [
     learnersCount: 810,
     level: 'Débutant',
     priceEur: 0,
+    priceFcfa: 0,
     featured: false,
     iconKey: 'compass',
     summary:
       'Mettre en place un rythme d’étude ou de travail soutenable, protéger sa concentration et préparer sereinement examens ou projets.',
     audience: 'Lycéens, étudiants et personnes en reprise de formation.',
+    videoUrl: 'https://www.youtube.com/results?search_query=methode+revision+rappel+actif+etudiant',
+    targetPersonas: ['eleve', 'etudiant', 'professionnel'],
   },
 ];
 
 export const INITIAL_NEWS_ITEMS: NewsItem[] = [
+  {
+    id: 'news-maths-1',
+    category: 'Études & Carrière',
+    title: 'Maths & sciences : refaire 3 exercices clés sans regarder le corrigé vaut 2 h de relecture',
+    morningLine: 'Conseil du matin · Réussite scolaire',
+    body: 'Relire un corrigé donne l’illusion de comprendre. Fermer le cahier et reconstruire la méthode étape par étape met immédiatement en lumière les vrais blocages à lever avant le contrôle.',
+    actionTip: 'Choisissez ce soir un seul exercice de maths ou physique et refaites-le sur feuille blanche, minuteur de 15 minutes.',
+    publishedLabel: 'Aujourd’hui · 07h30',
+    relatedDomain: 'Soutien & Langues',
+    targetPersonas: ['eleve', 'etudiant'],
+  },
   {
     id: 'news-1',
     category: 'Beauté & Bien-être',
@@ -1005,6 +1063,7 @@ export const INITIAL_NEWS_ITEMS: NewsItem[] = [
     actionTip: 'Identifiez aujourd’hui un produit inutile que vous pouvez mettre de côté pendant 14 jours pour observer l’effet réel.',
     publishedLabel: 'Aujourd’hui · 07h30',
     relatedDomain: 'Beauté & Bien-être',
+    targetPersonas: ['createur', 'eleve', 'professionnel'],
   },
   {
     id: 'news-2',
@@ -1015,6 +1074,7 @@ export const INITIAL_NEWS_ITEMS: NewsItem[] = [
     actionTip: 'Écrivez vos 3 idées clés à la main avant de demander à l’IA ce que vous avez oublié.',
     publishedLabel: 'Aujourd’hui · 07h30',
     relatedDomain: 'Tech & Dev',
+    targetPersonas: ['etudiant', 'professionnel', 'entrepreneur'],
   },
   {
     id: 'news-3',
@@ -1025,6 +1085,7 @@ export const INITIAL_NEWS_ITEMS: NewsItem[] = [
     actionTip: 'Enregistrez une note vocale de 40 secondes pour présenter votre parcours ou votre projet actuel.',
     publishedLabel: 'Hier · 07h30',
     relatedDomain: 'Soutien & Langues',
+    targetPersonas: ['eleve', 'etudiant', 'professionnel'],
   },
   {
     id: 'news-4',
@@ -1035,6 +1096,18 @@ export const INITIAL_NEWS_ITEMS: NewsItem[] = [
     actionTip: 'Posez aujourd’hui une seule question ouverte : « Quelle est la partie la plus pénible de votre semaine sur ce sujet ? »',
     publishedLabel: 'Il y a 2 jours · 07h30',
     relatedDomain: 'Business',
+    targetPersonas: ['entrepreneur', 'createur'],
+  },
+  {
+    id: 'news-biz-2',
+    category: 'Entrepreneuriat',
+    title: 'Un bon prix ne couvre pas seulement vos coûts : il protège votre temps de livraison',
+    morningLine: 'Conseil du matin · Pilotage entrepreneur',
+    body: 'Beaucoup d’indépendants sous-estiment les échanges clients, les révisions et la prospection. Mesurer votre temps réel sur une prestation révèle immédiatement les offres à simplifier.',
+    actionTip: 'Notez pendant 5 minutes le temps réel passé sur votre dernière vente ou commande.',
+    publishedLabel: 'Il y a 2 jours · 07h30',
+    relatedDomain: 'Business',
+    targetPersonas: ['entrepreneur'],
   },
   {
     id: 'news-5',
@@ -1045,6 +1118,7 @@ export const INITIAL_NEWS_ITEMS: NewsItem[] = [
     actionTip: 'Retirez un bloc superflu de votre dernière présentation ou fiche de cours.',
     publishedLabel: 'Il y a 3 jours · 07h30',
     relatedDomain: 'Design',
+    targetPersonas: ['createur', 'entrepreneur', 'etudiant'],
   },
 ];
 
@@ -1211,6 +1285,7 @@ export const INITIAL_ESP_STATE: EspState = {
   unlockedPackIds: ['pack-learning-core'],
   watchedChapterIds: ['vp-1-1'],
   practicalCourses: INITIAL_PRACTICAL_COURSES,
+  videoPacks: VIDEO_PACKS,
   enrolledCourseIds: ['pc-webdesign'],
   newsItems: INITIAL_NEWS_ITEMS,
   notificationPrefs: {

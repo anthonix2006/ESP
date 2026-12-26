@@ -15,6 +15,7 @@ import {
   buildSynapterDiagnostic,
   describeLevelLabel,
 } from '../services/synapterEngine';
+import { formatFcfa, resolvePriceFcfa } from '../utils/currency';
 
 interface ExplorerViewProps {
   state: EspState;
@@ -672,7 +673,10 @@ export function ExplorerView({
                               <span className="font-mono text-xs font-medium text-[#1C5D4E] tabular-nums shrink-0">
                                 {tutor.discoveryFree
                                   ? '1re séance offerte'
-                                  : `${tutor.sessionRateEur} € / h`}
+                                  : formatFcfa(
+                                      resolvePriceFcfa(tutor.sessionRateFcfa, tutor.sessionRateEur),
+                                      { perHour: true },
+                                    )}
                               </span>
                             </div>
                             <p className="text-xs text-[#4D5760] leading-relaxed mt-2">

@@ -9,17 +9,28 @@ import {
   LogOut,
   RefreshCw,
   Upload,
+  ExternalLink,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
   CourseDomain,
+  EspPillar,
   EspState,
+  LearnerPersona,
   MentorProfile,
   NewsCategory,
   NewsItem,
   PracticalCourse,
+  VideoPack,
 } from '../types';
 import { CloudBooking, CloudUserMember } from '../services/espCloud';
+import { PERSONA_OPTIONS, safeExternalUrl } from '../utils/personalization';
+import {
+  formatFcfa,
+  getPaymentMethodMeta,
+  resolvePriceFcfa,
+  toEurApproxFromFcfa,
+} from '../utils/currency';
 
 interface AdminViewProps {
   state: EspState;
@@ -41,6 +52,8 @@ interface AdminViewProps {
   onAddCourse: (course: PracticalCourse) => void;
   onToggleCourseFeatured: (id: string) => void;
   onDeleteCourse: (id: string) => void;
+  onAddPack: (pack: VideoPack) => void;
+  onDeletePack: (id: string) => void;
   onAddTutor: (tutor: MentorProfile) => void;
   onDeleteTutor: (id: string) => void;
   onUpdateTutorRate: (id: string, rate: number) => void;
@@ -76,6 +89,41 @@ const DOMAIN_ICON_MAP: Record<CourseDomain, PracticalCourse['iconKey']> = {
   Organisation: 'compass',
 };
 
+function PersonaPicker({
+  selected,
+  onToggle,
+}: {
+  selected: LearnerPersona[];
+  onToggle: (p: LearnerPersona) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-[#4D5760]">
+        Profils cibles (recommandations automatiques)
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {PERSONA_OPTIONS.map((opt) => {
+          const active = selected.includes(opt.id);
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onToggle(opt.id)}
+              className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
+                active
+                  ? 'bg-[#14191D] text-white border-[#14191D]'
+                  : 'bg-[#F7F6F2] text-[#4D5760] border-[#E2DFD7] hover:text-[#14191D]'
+              }`}
+            >
+              {opt.label.split(' ')[0]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function AdminView({
   state,
   authUser,
@@ -96,39 +144,65 @@ export function AdminView({
   onAddCourse,
   onToggleCourseFeatured,
   onDeleteCourse,
+  onAddPack,
+  onDeletePack,
   onAddTutor,
   onDeleteTutor,
   onUpdateTutorRate,
   onAddNews,
   onDeleteNews,
 }: AdminViewProps) {
-  const [tab, setTab] = useState<'overview' | 'courses' | 'profiles' | 'news'>('overview');
+  const [tab, setTab] = useState<'overview' | 'courses' | 'packs' | 'profiles' | 'news'>('overview');
 
   // New Course form
   const [cTitle, setCTitle] = useState('');
-  const [cDomain, setCDomain] = useState<CourseDomain>('Tech & Dev');
+  const [cDomain, setCDomain] = useState<CourseDomain>('Soutien & Langues');
   const [cInstructor, setCInstructor] = useState('');
-  const [cHours, setCHours] = useState('20 h');
+  const [cHours, setCHours] = useState('15 h');
   const [cLevel, setCLevel] = useState<PracticalCourse['level']>('Débutant');
-  const [cPrice, setCPrice] = useState(29);
+  const [cPrice, setCPrice] = useState(0);
   const [cSummary, setCSummary] = useState('');
   const [cAudience, setCAudience] = useState('');
+  const [cVideoUrl, setCVideoUrl] = useState('');
+  const [cPersonas, setCPersonas] = useState<LearnerPersona[]>(['eleve', 'etudiant']);
   const [cFeatured, setCFeatured] = useState(true);
+
+  // New Video Pack form
+  const [pTitle, setPTitle] = useState('');
+  const [pPillar, setPPillar] = useState<EspPillar>('apprendre');
+  const [pInstructor, setPInstructor] = useState('');
+  const [pDuration, setPDuration] = useState('3 h');
+  const [pVideosCount, setPVideosCount] = useState(4);
+  const [pPrice, setPPrice] = useState(12000);
+  const [pLevel, setPLevel] = useState<VideoPack['level']>('Débutant');
+  const [pSummary, setPSummary] = useState('');
+  const [pOutcomes, setPOutcomes] = useState('');
+  const [pVideoUrl, setPVideoUrl] = useState('');
+  const [pIncludeTutor, setPIncludeTutor] = useState(true);
+  const [pPersonas, setPPersonas] = useState<LearnerPersona[]>(['eleve', 'etudiant']);
 
   // New Tutor form
   const [tName, setTName] = useState('');
   const [tRole, setTRole] = useState('');
-  const [tRate, setTRate] = useState(30);
+  const [tRate, setTRate] = useState(12000);
   const [tFocus, setTFocus] = useState('');
   const [tApproach, setTApproach] = useState('');
 
   // New News form
   const [nTitle, setNTitle] = useState('');
-  const [nCat, setNCat] = useState<NewsCategory>('Beauté & Bien-être');
+  const [nCat, setNCat] = useState<NewsCategory>('Études & Carrière');
   const [nBody, setNBody] = useState('');
   const [nTip, setNTip] = useState('');
+  const [nPersonas, setNPersonas] = useState<LearnerPersona[]>(['eleve', 'etudiant']);
 
-  // Strict Google-only Admin Gate
+  const togglePersona = (
+    list: LearnerPersona[],
+    setter: (v: LearnerPersona[]) => void,
+    id: LearnerPersona,
+  ) => {
+    setter(list.includes(id) ? list.filter((p) => p !== id) : [...list, id]);
+  };
+
   if (!authReady) {
     return (
       <div className="max-w-lg mx-auto px-5 py-16 text-center text-sm text-[#4D5760]">
@@ -157,7 +231,7 @@ export function AdminView({
               Administration protégée
             </h1>
             <p className="text-sm text-[#4D5760] leading-relaxed">
-              Cet espace est réservé exclusivement au compte Google du propriétaire. Connectez-vous pour gérer les formations, les encadreurs, les réservations et les actualités en ligne.
+              Cet espace est réservé exclusivement au compte Google du propriétaire. Connectez-vous pour gérer les formations, packs vidéo, encadreurs et conseils du matin.
             </p>
           </div>
           {authError && <p className="text-xs text-[#7D2E24]">{authError}</p>}
@@ -195,7 +269,7 @@ export function AdminView({
               Accès refusé
             </h1>
             <p className="text-sm text-[#4D5760] leading-relaxed">
-              Le compte <span className="font-medium text-[#14191D]">{authUser.email}</span> n’est pas autorisé à accéder à l’administration ESP. L’accès et l’écriture en base sont verrouillés au seul compte Google administrateur.
+              Le compte <span className="font-medium text-[#14191D]">{authUser.email}</span> n’est pas autorisé à accéder à l’administration ESP.
             </p>
           </div>
           <button
@@ -220,6 +294,7 @@ export function AdminView({
   const submitCourse = (e: React.FormEvent) => {
     e.preventDefault();
     if (!cTitle.trim() || !cInstructor.trim()) return;
+    const validVideo = safeExternalUrl(cVideoUrl) ?? undefined;
     onAddCourse({
       id: `pc-${Date.now()}`,
       title: cTitle.trim(),
@@ -228,16 +303,62 @@ export function AdminView({
       hoursLabel: cHours.trim() || '12 h',
       learnersCount: 1,
       level: cLevel,
-      priceEur: Math.max(0, Number(cPrice) || 0),
+      priceFcfa: Math.max(0, Math.round(Number(cPrice) || 0)),
+      priceEur: toEurApproxFromFcfa(Math.max(0, Number(cPrice) || 0)),
       featured: cFeatured,
       iconKey: DOMAIN_ICON_MAP[cDomain],
       summary: cSummary.trim() || 'Formation pratique conçue pour progresser étape par étape.',
-      audience: cAudience.trim() || 'Étudiants, créateurs et professionnels.',
+      audience: cAudience.trim() || 'Élèves, étudiants, entrepreneurs et créateurs.',
+      videoUrl: validVideo,
+      targetPersonas: cPersonas,
     });
     setCTitle('');
     setCInstructor('');
     setCSummary('');
     setCAudience('');
+    setCVideoUrl('');
+  };
+
+  const submitPack = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pTitle.trim() || !pInstructor.trim()) return;
+    const outcomes = pOutcomes
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const finalOutcomes =
+      outcomes.length > 0 ? outcomes : ['Comprendre les bases essentielles', 'Passer à la pratique'];
+    const id = `pack-${Date.now()}`;
+    onAddPack({
+      id,
+      title: pTitle.trim(),
+      pillar: pPillar,
+      instructor: pInstructor.trim(),
+      instructorRole: 'Formateur ESP',
+      level: pLevel,
+      totalDuration: pDuration.trim() || '3 h',
+      videosCount: Math.max(1, Number(pVideosCount) || 1),
+      priceFcfa: Math.max(0, Math.round(Number(pPrice) || 0)),
+      priceEur: toEurApproxFromFcfa(Math.max(0, Number(pPrice) || 0)),
+      imageKey: pPillar === 'faire' ? 'build' : pPillar === 'creer' ? 'community' : 'learn',
+      summary: pSummary.trim() || 'Pack vidéo pratique structuré pour progresser à votre rythme.',
+      outcomes: finalOutcomes,
+      includesTutorSession: pIncludeTutor,
+      videoUrl: safeExternalUrl(pVideoUrl) ?? undefined,
+      targetPersonas: pPersonas,
+      chapters: finalOutcomes.map((o, idx) => ({
+        id: `${id}-ch-${idx + 1}`,
+        title: o,
+        duration: idx === 0 ? pDuration.trim() || '25 min' : 'Module pratique',
+        format: idx === finalOutcomes.length - 1 ? 'Fiche PDF' : 'Vidéo',
+        summary: pSummary.trim() || o,
+      })),
+    });
+    setPTitle('');
+    setPInstructor('');
+    setPSummary('');
+    setPOutcomes('');
+    setPVideoUrl('');
   };
 
   const submitTutor = (e: React.FormEvent) => {
@@ -255,7 +376,8 @@ export function AdminView({
         tApproach.trim() ||
         'Accompagnement personnalisé centré sur vos objectifs concrets.',
       availability: 'Sur rendez-vous · visio',
-      sessionRateEur: Math.max(0, Number(tRate) || 30),
+      sessionRateFcfa: Math.max(0, Math.round(Number(tRate) || 12000)),
+      sessionRateEur: toEurApproxFromFcfa(Math.max(0, Number(tRate) || 12000)),
       discoveryFree: true,
       experienceYears: 4,
       nextSlots: ['Mar. 18h00', 'Jeu. 18h30', 'Sam. 10h00'],
@@ -287,6 +409,7 @@ export function AdminView({
               : nCat === 'Design & Création'
                 ? 'Design'
                 : 'Soutien & Langues',
+      targetPersonas: nPersonas,
     });
     setNTitle('');
     setNBody('');
@@ -334,13 +457,14 @@ export function AdminView({
               Espace administrateur ESP
             </h1>
             <p className="text-xs text-[#6C757D] mt-1">
-              Chaque ajout ou modification est enregistré dans Firestore et visible en direct par tous vos testeurs.
+              Ajoutez vos formations, packs vidéo (avec liens YouTube/Khan Academy/etc.), encadreurs et conseils ciblés par profil.
             </p>
           </div>
           <div className="inline-flex items-center gap-1 p-1 bg-[#EFEDE7] rounded-lg overflow-x-auto no-scrollbar max-w-full">
             {[
               { id: 'overview' as const, label: 'Vue globale' },
               { id: 'courses' as const, label: 'Formations' },
+              { id: 'packs' as const, label: 'Packs vidéo' },
               { id: 'profiles' as const, label: 'Profils & tuteurs' },
               { id: 'news' as const, label: 'Actualités' },
             ].map((item) => (
@@ -363,7 +487,7 @@ export function AdminView({
         {!cloudSeeded && (
           <div className="bg-[#E6EFEC] border border-[#1C5D4E]/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-sm text-[#14191D]">
-              <span className="font-semibold">Première mise en ligne :</span> publiez le catalogue de départ (formations, encadreurs et actualités) dans Firestore en un clic pour vos testeurs.
+              <span className="font-semibold">Première mise en ligne :</span> publiez le catalogue de départ (formations, packs vidéo, encadreurs et actualités) dans Firestore en un clic.
             </div>
             <button
               type="button"
@@ -390,7 +514,7 @@ export function AdminView({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               { label: 'Formations actives', value: state.practicalCourses.length },
-              { label: 'Encadreurs / tuteurs', value: state.mentors.length },
+              { label: 'Packs vidéo', value: state.videoPacks.length },
               { label: 'Réservations reçues', value: confirmedBookings.length },
               { label: 'Testeurs inscrits', value: cloudMembers.length },
             ].map((stat) => (
@@ -422,9 +546,16 @@ export function AdminView({
                         <div className="text-[#6C757D] mt-0.5">
                           {b.slotLabel} · {b.format}
                         </div>
+                        {b.paymentMethod && b.paymentRef && (
+                          <div className="text-[11px] text-[#6C757D] mt-0.5 font-mono">
+                            {getPaymentMethodMeta(b.paymentMethod)?.shortLabel ?? b.paymentMethod} ·{' '}
+                            {b.paymentRef}
+                            {b.paymentPhoneMasked ? ` · ${b.paymentPhoneMasked}` : ''}
+                          </div>
+                        )}
                       </div>
                       <span className="font-mono text-[#1C5D4E] tabular-nums shrink-0">
-                        {b.priceEur === 0 ? 'Gratuit' : `${b.priceEur} €`}
+                        {formatFcfa(resolvePriceFcfa(b.priceFcfa, b.priceEur))}
                       </span>
                     </li>
                   ))}
@@ -446,7 +577,10 @@ export function AdminView({
                     <li key={m.uid} className="py-2.5 flex justify-between gap-2">
                       <div>
                         <div className="text-[#14191D] font-medium">{m.displayName}</div>
-                        <div className="text-[#6C757D] mt-0.5">{m.roleLabel}</div>
+                        <div className="text-[#6C757D] mt-0.5">
+                          {m.roleLabel}
+                          {m.specialty ? ` · ${m.specialty}` : ''}
+                        </div>
                       </div>
                       <span className="text-[#6C757D] tabular-nums shrink-0">
                         {m.enrolledCourseIds.length} cours · {m.diagnosticsCount} diag.
@@ -479,7 +613,7 @@ export function AdminView({
               required
               value={cTitle}
               onChange={(e) => setCTitle(e.target.value)}
-              placeholder="Titre de la formation"
+              placeholder="Titre (ex : Comprendre les dérivées en maths)"
               className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
             />
             <div className="grid grid-cols-2 gap-3">
@@ -517,31 +651,43 @@ export function AdminView({
                 type="text"
                 value={cHours}
                 onChange={(e) => setCHours(e.target.value)}
-                placeholder="Durée (ex : 20 h)"
+                placeholder="Durée (ex : 12 h)"
                 className="min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
               />
               <input
                 type="number"
                 min={0}
+                step={500}
                 value={cPrice}
                 onChange={(e) => setCPrice(Number(e.target.value))}
-                placeholder="Prix (€)"
+                placeholder="Prix (FCFA)"
                 className="min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
               />
             </div>
+            <input
+              type="url"
+              value={cVideoUrl}
+              onChange={(e) => setCVideoUrl(e.target.value)}
+              placeholder="Lien vidéo explicative (https://youtube.com/... ou Khan Academy)"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
             <textarea
               rows={2}
               value={cSummary}
               onChange={(e) => setCSummary(e.target.value)}
-              placeholder="Ce que l’apprenant va savoir faire"
+              placeholder="Ce que l’apprenant va comprendre ou savoir faire"
               className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
             />
             <input
               type="text"
               value={cAudience}
               onChange={(e) => setCAudience(e.target.value)}
-              placeholder="Public cible (ex : Étudiants, entrepreneurs)"
+              placeholder="Public cible (ex : Élèves de Terminale, entrepreneurs)"
               className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <PersonaPicker
+              selected={cPersonas}
+              onToggle={(id) => togglePersona(cPersonas, setCPersonas, id)}
             />
             <label className="flex items-center gap-2 text-xs text-[#4D5760] cursor-pointer">
               <input
@@ -569,12 +715,22 @@ export function AdminView({
                     <span className="text-[#1C5D4E] font-medium">{course.domain}</span> ·{' '}
                     {course.instructor} · {course.hoursLabel} ·{' '}
                     <span className="font-mono tabular-nums">
-                      {course.priceEur === 0 ? 'Gratuit' : `${course.priceEur} €`}
+                      {formatFcfa(resolvePriceFcfa(course.priceFcfa, course.priceEur))}
                     </span>
                   </div>
                   <div className="text-sm font-medium text-[#14191D] mt-0.5">
                     {course.title}
                   </div>
+                  {safeExternalUrl(course.videoUrl) && (
+                    <a
+                      href={safeExternalUrl(course.videoUrl)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-[#1C5D4E] hover:underline mt-1"
+                    >
+                      <ExternalLink className="w-3 h-3" /> Ressource vidéo liée
+                    </a>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -598,6 +754,159 @@ export function AdminView({
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* VIDEO PACKS MANAGEMENT */}
+      {tab === 'packs' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <form
+            onSubmit={submitPack}
+            className="lg:col-span-5 bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4"
+          >
+            <h2 className="font-display text-xl font-medium text-[#14191D]">
+              Ajouter un pack vidéo
+            </h2>
+            <input
+              type="text"
+              required
+              value={pTitle}
+              onChange={(e) => setPTitle(e.target.value)}
+              placeholder="Titre du pack (ex : Pack Maths Bac : Fonctions)"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                value={pPillar}
+                onChange={(e) => setPPillar(e.target.value as EspPillar)}
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              >
+                <option value="apprendre">Apprendre à apprendre</option>
+                <option value="faire">Apprendre à faire</option>
+                <option value="creer">Apprendre à créer</option>
+              </select>
+              <select
+                value={pLevel}
+                onChange={(e) => setPLevel(e.target.value as VideoPack['level'])}
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              >
+                <option value="Débutant">Débutant</option>
+                <option value="Intermédiaire">Intermédiaire</option>
+                <option value="Complet">Complet</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              required
+              value={pInstructor}
+              onChange={(e) => setPInstructor(e.target.value)}
+              placeholder="Formateur / encadreur"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <div className="grid grid-cols-3 gap-3">
+              <input
+                type="text"
+                value={pDuration}
+                onChange={(e) => setPDuration(e.target.value)}
+                placeholder="Durée"
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+              />
+              <input
+                type="number"
+                min={1}
+                value={pVideosCount}
+                onChange={(e) => setPVideosCount(Number(e.target.value))}
+                placeholder="Nb vidéos"
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
+              />
+              <input
+                type="number"
+                min={0}
+                step={500}
+                value={pPrice}
+                onChange={(e) => setPPrice(Number(e.target.value))}
+                placeholder="Prix (FCFA)"
+                className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
+              />
+            </div>
+            <input
+              type="url"
+              value={pVideoUrl}
+              onChange={(e) => setPVideoUrl(e.target.value)}
+              placeholder="Lien playlist / vidéo principale (https://...)"
+              className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <textarea
+              rows={2}
+              value={pSummary}
+              onChange={(e) => setPSummary(e.target.value)}
+              placeholder="Description du pack vidéo"
+              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <textarea
+              rows={3}
+              value={pOutcomes}
+              onChange={(e) => setPOutcomes(e.target.value)}
+              placeholder="Chapitres / résultats (un par ligne)"
+              className="w-full p-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <PersonaPicker
+              selected={pPersonas}
+              onToggle={(id) => togglePersona(pPersonas, setPPersonas, id)}
+            />
+            <label className="flex items-center gap-2 text-xs text-[#4D5760] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pIncludeTutor}
+                onChange={(e) => setPIncludeTutor(e.target.checked)}
+                className="accent-[#1C5D4E] w-4 h-4"
+              />
+              Inclut 1 séance découverte avec un encadreur
+            </label>
+            <button
+              type="submit"
+              disabled={cloudBusy}
+              className="w-full min-h-[44px] bg-[#1C5D4E] hover:bg-[#15483C] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" /> Publier le pack vidéo
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
+            {state.videoPacks.map((pack) => (
+              <div key={pack.id} className="p-5 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-xs text-[#6C757D]">
+                    {pack.instructor} · {pack.videosCount} vidéos · {pack.totalDuration} ·{' '}
+                    <span className="font-mono tabular-nums text-[#1C5D4E]">
+                      {formatFcfa(resolvePriceFcfa(pack.priceFcfa, pack.priceEur))}
+                    </span>
+                  </div>
+                  <div className="text-sm font-medium text-[#14191D] mt-0.5">
+                    {pack.title}
+                  </div>
+                  {safeExternalUrl(pack.videoUrl) && (
+                    <a
+                      href={safeExternalUrl(pack.videoUrl)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-[#1C5D4E] hover:underline mt-1"
+                    >
+                      <ExternalLink className="w-3 h-3" /> Lien vidéo / playlist
+                    </a>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDeletePack(pack.id)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer shrink-0"
+                  aria-label="Supprimer le pack vidéo"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             ))}
           </div>
@@ -634,9 +943,10 @@ export function AdminView({
               <input
                 type="number"
                 min={0}
+                step={500}
                 value={tRate}
                 onChange={(e) => setTRate(Number(e.target.value))}
-                placeholder="€/h"
+                placeholder="FCFA/h"
                 className="min-h-[44px] px-3 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm font-mono tabular-nums"
               />
             </div>
@@ -680,15 +990,16 @@ export function AdminView({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <label className="text-xs text-[#6C757D]">€/h</label>
+                    <label className="text-xs text-[#6C757D]">FCFA/h</label>
                     <input
                       type="number"
                       min={0}
-                      value={mentor.sessionRateEur}
+                      step={500}
+                      value={resolvePriceFcfa(mentor.sessionRateFcfa, mentor.sessionRateEur)}
                       onChange={(e) =>
                         onUpdateTutorRate(mentor.id, Math.max(0, Number(e.target.value) || 0))
                       }
-                      className="w-20 min-h-[40px] px-2.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs font-mono tabular-nums"
+                      className="w-28 min-h-[40px] px-2.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs font-mono tabular-nums"
                     />
                     <button
                       type="button"
@@ -713,7 +1024,8 @@ export function AdminView({
                     <div>
                       <div className="text-sm font-medium text-[#14191D]">{m.displayName}</div>
                       <div className="text-[#6C757D] mt-0.5">
-                        {m.roleLabel} · {m.weeklyHours} h/sem · Rappel matin :{' '}
+                        {m.roleLabel}
+                        {m.specialty ? ` · ${m.specialty}` : ''} · Rappel :{' '}
                         {m.notificationEnabled ? m.notificationTime : 'désactivé'}
                       </div>
                     </div>
@@ -758,7 +1070,7 @@ export function AdminView({
               required
               value={nTitle}
               onChange={(e) => setNTitle(e.target.value)}
-              placeholder="Titre de la notification / actualité"
+              placeholder="Titre du conseil / actualité"
               className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
             />
             <textarea
@@ -775,6 +1087,10 @@ export function AdminView({
               onChange={(e) => setNTip(e.target.value)}
               placeholder="Action simple à faire aujourd’hui"
               className="w-full min-h-[44px] px-3.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-sm"
+            />
+            <PersonaPicker
+              selected={nPersonas}
+              onToggle={(id) => togglePersona(nPersonas, setNPersonas, id)}
             />
             <button
               type="submit"

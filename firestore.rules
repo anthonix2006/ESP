@@ -42,6 +42,10 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
     }
 
+    function isSafeUrl(url) {
+      return url is string && url.size() <= 400 && url.matches('^https?://.*');
+    }
+
     // ------------------------------------------------------------------
     // Validation blueprints
     // ------------------------------------------------------------------
@@ -65,8 +69,8 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'title', 'domain', 'instructor', 'hoursLabel', 'learnersCount',
-        'level', 'priceEur', 'featured', 'iconKey', 'summary', 'audience',
-        'createdAt', 'updatedAt'
+        'level', 'priceEur', 'priceFcfa', 'featured', 'iconKey', 'summary', 'audience',
+        'videoUrl', 'targetPersonas', 'createdAt', 'updatedAt'
       ]) &&
       data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
       isValidCourseDomain(data.domain) &&
@@ -75,10 +79,44 @@ service cloud.firestore {
       data.learnersCount is number && data.learnersCount >= 0 && data.learnersCount <= 1000000 &&
       data.level in ['Débutant', 'Intermédiaire', 'Avancé'] &&
       data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 10000 &&
+      (!('priceFcfa' in data) || (data.priceFcfa is number && data.priceFcfa >= 0 && data.priceFcfa <= 5000000)) &&
       data.featured is bool &&
       data.iconKey in ['code', 'palette', 'database', 'sparkles', 'briefcase', 'languages', 'compass'] &&
       data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
       data.audience is string && data.audience.size() >= 2 && data.audience.size() <= 200 &&
+      (!('videoUrl' in data) || isSafeUrl(data.videoUrl)) &&
+      (!('targetPersonas' in data) || isBoundedStringList(data.targetPersonas, 6)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidVideoPack(data) {
+      return data.keys().hasAll([
+        'title', 'pillar', 'instructor', 'instructorRole', 'level',
+        'totalDuration', 'videosCount', 'priceEur', 'imageKey', 'summary',
+        'outcomes', 'includesTutorSession', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'pillar', 'instructor', 'instructorRole', 'level',
+        'totalDuration', 'videosCount', 'priceEur', 'priceFcfa', 'imageKey', 'summary',
+        'outcomes', 'includesTutorSession', 'videoUrl', 'targetPersonas',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+      data.pillar in ['apprendre', 'faire', 'creer'] &&
+      data.instructor is string && data.instructor.size() >= 2 && data.instructor.size() <= 100 &&
+      data.instructorRole is string && data.instructorRole.size() >= 2 && data.instructorRole.size() <= 120 &&
+      data.level in ['Débutant', 'Intermédiaire', 'Complet'] &&
+      data.totalDuration is string && data.totalDuration.size() >= 1 && data.totalDuration.size() <= 40 &&
+      data.videosCount is number && data.videosCount >= 1 && data.videosCount <= 200 &&
+      data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 10000 &&
+      (!('priceFcfa' in data) || (data.priceFcfa is number && data.priceFcfa >= 0 && data.priceFcfa <= 5000000)) &&
+      data.imageKey in ['learn', 'build', 'community', 'declic', 'hero'] &&
+      data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 600 &&
+      isBoundedStringList(data.outcomes, 8) &&
+      data.includesTutorSession is bool &&
+      (!('videoUrl' in data) || isSafeUrl(data.videoUrl)) &&
+      (!('targetPersonas' in data) || isBoundedStringList(data.targetPersonas, 6)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -91,7 +129,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'name', 'role', 'focusAreas', 'approach', 'availability',
-        'sessionRateEur', 'discoveryFree', 'experienceYears', 'nextSlots',
+        'sessionRateEur', 'sessionRateFcfa', 'discoveryFree', 'experienceYears', 'nextSlots',
         'createdAt', 'updatedAt'
       ]) &&
       data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
@@ -100,6 +138,7 @@ service cloud.firestore {
       data.approach is string && data.approach.size() >= 2 && data.approach.size() <= 600 &&
       data.availability is string && data.availability.size() >= 2 && data.availability.size() <= 120 &&
       data.sessionRateEur is number && data.sessionRateEur >= 0 && data.sessionRateEur <= 5000 &&
+      (!('sessionRateFcfa' in data) || (data.sessionRateFcfa is number && data.sessionRateFcfa >= 0 && data.sessionRateFcfa <= 2500000)) &&
       data.discoveryFree is bool &&
       data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80 &&
       isBoundedStringList(data.nextSlots, 8) &&
@@ -114,7 +153,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'category', 'title', 'morningLine', 'body', 'actionTip',
-        'publishedLabel', 'relatedDomain', 'createdAt', 'updatedAt'
+        'publishedLabel', 'relatedDomain', 'targetPersonas', 'createdAt', 'updatedAt'
       ]) &&
       data.category in [
         'Tech & IA',
@@ -129,6 +168,7 @@ service cloud.firestore {
       data.actionTip is string && data.actionTip.size() >= 2 && data.actionTip.size() <= 400 &&
       data.publishedLabel is string && data.publishedLabel.size() >= 1 && data.publishedLabel.size() <= 60 &&
       (!('relatedDomain' in data) || isValidCourseDomain(data.relatedDomain)) &&
+      (!('targetPersonas' in data) || isBoundedStringList(data.targetPersonas, 6)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -141,8 +181,9 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'userId', 'learnerName', 'tutorId', 'tutorName', 'tutorRole',
-        'format', 'slotLabel', 'priceEur', 'attachedDiagnosticSummary',
-        'note', 'status', 'createdAt', 'updatedAt'
+        'format', 'slotLabel', 'priceEur', 'priceFcfa',
+        'paymentMethod', 'paymentRef', 'paymentPhoneMasked', 'paymentStatus',
+        'attachedDiagnosticSummary', 'note', 'status', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.userId) &&
       data.learnerName is string && data.learnerName.size() >= 1 && data.learnerName.size() <= 100 &&
@@ -152,6 +193,11 @@ service cloud.firestore {
       data.format in ['Découverte · 30 min', 'Accompagnement · 60 min', 'Revue projet · 45 min'] &&
       data.slotLabel is string && data.slotLabel.size() >= 1 && data.slotLabel.size() <= 80 &&
       data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 5000 &&
+      (!('priceFcfa' in data) || (data.priceFcfa is number && data.priceFcfa >= 0 && data.priceFcfa <= 2500000)) &&
+      (!('paymentMethod' in data) || data.paymentMethod in ['mtn_momo', 'orange_money', 'express_union', 'wave', 'card']) &&
+      (!('paymentRef' in data) || (data.paymentRef is string && data.paymentRef.size() <= 40)) &&
+      (!('paymentPhoneMasked' in data) || (data.paymentPhoneMasked is string && data.paymentPhoneMasked.size() <= 30)) &&
+      (!('paymentStatus' in data) || data.paymentStatus in ['Gratuit', 'En attente de validation', 'Payé']) &&
       (!('attachedDiagnosticSummary' in data) || (data.attachedDiagnosticSummary is string && data.attachedDiagnosticSummary.size() <= 500)) &&
       data.note is string && data.note.size() <= 800 &&
       data.status in ['Confirmée', 'Annulée'] &&
@@ -167,8 +213,8 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'uid', 'displayName', 'roleLabel', 'weeklyHours',
-        'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
+        'uid', 'displayName', 'roleLabel', 'persona', 'specialty', 'goal',
+        'weeklyHours', 'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
         'notificationEnabled', 'notificationTime', 'notificationTopics',
         'createdAt', 'updatedAt'
       ]) &&
@@ -176,6 +222,9 @@ service cloud.firestore {
       isValidId(data.uid) &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
       data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 120 &&
+      (!('persona' in data) || data.persona in ['eleve', 'etudiant', 'entrepreneur', 'professionnel', 'createur']) &&
+      (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 120)) &&
+      (!('goal' in data) || (data.goal is string && data.goal.size() <= 240)) &&
       data.weeklyHours is number && data.weeklyHours >= 0 && data.weeklyHours <= 168 &&
       isBoundedStringList(data.enrolledCourseIds, 50) &&
       isBoundedStringList(data.unlockedPackIds, 20) &&
@@ -205,10 +254,32 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'domain', 'instructor', 'hoursLabel', 'learnersCount',
-          'level', 'priceEur', 'featured', 'iconKey', 'summary', 'audience',
-          'updatedAt'
+          'level', 'priceEur', 'priceFcfa', 'featured', 'iconKey', 'summary', 'audience',
+          'videoUrl', 'targetPersonas', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    match /videoPacks/{packId} {
+      allow get: if isValidId(packId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(packId)
+        && isValidVideoPack(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(packId)
+        && isValidVideoPack(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'pillar', 'instructor', 'instructorRole', 'level',
+          'totalDuration', 'videosCount', 'priceEur', 'priceFcfa', 'imageKey', 'summary',
+          'outcomes', 'includesTutorSession', 'videoUrl', 'targetPersonas',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(packId);
     }
 
     match /mentors/{mentorId} {
@@ -226,7 +297,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'role', 'focusAreas', 'approach', 'availability',
-          'sessionRateEur', 'discoveryFree', 'experienceYears', 'nextSlots',
+          'sessionRateEur', 'sessionRateFcfa', 'discoveryFree', 'experienceYears', 'nextSlots',
           'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(mentorId);
@@ -247,7 +318,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'category', 'title', 'morningLine', 'body', 'actionTip',
-          'publishedLabel', 'relatedDomain', 'updatedAt'
+          'publishedLabel', 'relatedDomain', 'targetPersonas', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(newsId);
     }
@@ -302,8 +373,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'roleLabel', 'weeklyHours',
-          'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
+          'displayName', 'roleLabel', 'persona', 'specialty', 'goal',
+          'weeklyHours', 'enrolledCourseIds', 'unlockedPackIds', 'diagnosticsCount',
           'notificationEnabled', 'notificationTime', 'notificationTopics',
           'updatedAt'
         ]);

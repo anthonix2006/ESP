@@ -7,11 +7,19 @@ import {
   ChevronDown,
   ChevronUp,
   Bell,
+  ExternalLink,
 } from 'lucide-react';
 import { AppRoute, EspState } from '../types';
 import { COURSE_MODULES, DECLICS_ESP, ESP_IMAGES } from '../data/espData';
 import { describeLevelLabel } from '../services/synapterEngine';
 import { MediaImage } from '../components/MediaImage';
+import {
+  getDailyTipForUser,
+  getPersonaMeta,
+  getRecommendedCourses,
+  safeExternalUrl,
+} from '../utils/personalization';
+import { formatFcfa, resolvePriceFcfa } from '../utils/currency';
 
 interface HomeViewProps {
   state: EspState;
@@ -40,6 +48,17 @@ export function HomeView({
   const activeProject = state.projects.find((p) => p.stage === 'En cours') ?? state.projects[0];
   const currentDeclic = DECLICS_ESP[declicIdx % DECLICS_ESP.length];
   const reflectionDraft = state.declicReflections[currentDeclic.id] ?? '';
+  const personaMeta = getPersonaMeta(state.profile.persona);
+  const dailyTip = getDailyTipForUser(
+    state.newsItems,
+    state.profile,
+    state.notificationPrefs,
+  );
+  const recommendedCourses = getRecommendedCourses(
+    state.practicalCourses,
+    state.profile,
+    2,
+  );
 
   // Determine the single clearest recommended next step
   const nextRecommendation = (() => {
@@ -317,8 +336,8 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Actualité / Conseil du matin */}
-      {state.newsItems[0] && (
+      {/* Actualité / Conseil du jour personnalisé */}
+      {dailyTip && (
         <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-start gap-4 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#E6EFEC] text-[#1C5D4E] flex items-center justify-center shrink-0">
@@ -326,17 +345,17 @@ export function HomeView({
             </div>
             <div className="space-y-1 min-w-0">
               <div className="text-xs text-[#6C757D] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                <span className="font-medium text-[#1C5D4E]">Actualités du matin</span>
+                <span className="font-medium text-[#1C5D4E]">
+                  Votre conseil du jour · {state.notificationPrefs.time}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span>{state.newsItems[0].category}</span>
-                <span aria-hidden="true">·</span>
-                <span>{state.newsItems[0].publishedLabel}</span>
+                <span>{dailyTip.category}</span>
               </div>
               <h2 className="font-display text-xl font-medium text-[#14191D] leading-snug">
-                {state.newsItems[0].title}
+                {dailyTip.title}
               </h2>
               <p className="text-sm text-[#4D5760] leading-relaxed max-w-3xl">
-                {state.newsItems[0].actionTip}
+                {dailyTip.actionTip}
               </p>
             </div>
           </div>
@@ -345,9 +364,75 @@ export function HomeView({
             onClick={() => onNavigate('news')}
             className="min-h-[44px] px-4 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] rounded-lg text-xs font-medium text-[#14191D] inline-flex items-center gap-1.5 shrink-0 self-start md:self-center cursor-pointer whitespace-nowrap"
           >
-            Voir les actualités
+            Voir mes conseils
             <ArrowRight className="w-3.5 h-3.5 text-[#1C5D4E]" />
           </button>
+        </section>
+      )}
+
+      {/* Formations & vidéos recommandées selon le profil */}
+      {recommendedCourses.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-[#1C5D4E]">
+                {personaMeta ? `Recommandé · ${personaMeta.label}` : 'Recommandé pour vous'}
+              </p>
+              <h2 className="font-display text-2xl font-medium text-[#14191D]">
+                Ressources et vidéos adaptées à votre objectif
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('learn')}
+              className="text-xs font-medium text-[#1C5D4E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              Tout voir <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {recommendedCourses.map((course) => {
+              const videoHref = safeExternalUrl(course.videoUrl);
+              return (
+                <article
+                  key={course.id}
+                  className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="text-xs text-[#6C757D]">
+                      <span className="font-medium text-[#1C5D4E]">{course.domain}</span> ·{' '}
+                      {course.hoursLabel} ·{' '}
+                      {formatFcfa(resolvePriceFcfa(course.priceFcfa, course.priceEur))}
+                    </div>
+                    <h3 className="font-display text-xl font-medium text-[#14191D] leading-snug">
+                      {course.title}
+                    </h3>
+                    <p className="text-sm text-[#4D5760] leading-relaxed">{course.summary}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-[#E2DFD7]">
+                    {videoHref && (
+                      <a
+                        href={videoHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[40px] px-4 py-2 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Voir la vidéo
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('learn')}
+                      className="min-h-[40px] px-3.5 py-2 bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] text-[#14191D] text-xs font-medium rounded-lg cursor-pointer"
+                    >
+                      Ouvrir la formation
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
 

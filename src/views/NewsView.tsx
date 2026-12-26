@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { Bell, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Bell, ArrowRight, CheckCircle2, SlidersHorizontal } from 'lucide-react';
 import { CourseDomain, EspState, NewsCategory, NotificationPrefs } from '../types';
 import { PWAInstallCard } from '../components/PWAInstallCard';
+import {
+  getDailyTipForUser,
+  getPersonaMeta,
+  hasReachedPreferredTime,
+} from '../utils/personalization';
 
 interface NewsViewProps {
   state: EspState;
   onUpdatePrefs: (prefs: NotificationPrefs) => void;
   onExploreDomain: (domain?: CourseDomain) => void;
+  onOpenOnboarding: () => void;
 }
 
 const ALL_CATEGORIES: NewsCategory[] = [
@@ -21,16 +27,20 @@ export function NewsView({
   state,
   onUpdatePrefs,
   onExploreDomain,
+  onOpenOnboarding,
 }: NewsViewProps) {
   const [filter, setFilter] = useState<'Tous' | NewsCategory>('Tous');
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  const prefs = state.notificationPrefs;
+  const personaMeta = getPersonaMeta(state.profile.persona);
+  const dailyTip = getDailyTipForUser(state.newsItems, state.profile, prefs);
+  const reachedHour = hasReachedPreferredTime(prefs.time);
 
   const visibleItems =
     filter === 'Tous'
       ? state.newsItems
       : state.newsItems.filter((n) => n.category === filter);
-
-  const prefs = state.notificationPrefs;
 
   const toggleTopic = (cat: NewsCategory) => {
     const exists = prefs.topics.includes(cat);
@@ -44,7 +54,7 @@ export function NewsView({
     if (typeof window === 'undefined' || !('Notification' in window)) {
       onUpdatePrefs({ ...prefs, enabled: !prefs.enabled });
       setNotifFeedback(
-        'Préférence enregistrée. Les notifications système ne sont pas disponibles sur ce navigateur.',
+        'Préférence enregistrée : votre conseil du jour s’affichera automatiquement dans l’application dès l’heure choisie.',
       );
       return;
     }
@@ -54,35 +64,37 @@ export function NewsView({
       onUpdatePrefs({ ...prefs, enabled: next });
       setNotifFeedback(
         next
-          ? `Rappel du matin activé pour ${prefs.time}.`
-          : 'Rappel du matin désactivé.',
+          ? `Rappel quotidien activé pour ${prefs.time}.`
+          : 'Rappel quotidien désactivé.',
       );
       return;
     }
 
     const permission = await Notification.requestPermission();
+    onUpdatePrefs({ ...prefs, enabled: true });
     if (permission === 'granted') {
-      onUpdatePrefs({ ...prefs, enabled: true });
-      setNotifFeedback(`Autorisation accordée : vos conseils seront prêts chaque matin à ${prefs.time}.`);
+      setNotifFeedback(
+        `Autorisation accordée : votre conseil personnalisé sera envoyé dès ${prefs.time}.`,
+      );
     } else {
       setNotifFeedback(
-        'Autorisation refusée dans le navigateur. Vous pouvez tout de même consulter votre fil chaque matin ici.',
+        'Notifications navigateur bloquées. Votre conseil du jour reste affiché chaque matin dans l’application.',
       );
     }
   };
 
   const handleTestNotification = () => {
-    const sample = visibleItems[0] ?? state.newsItems[0];
+    const sample = dailyTip ?? visibleItems[0] ?? state.newsItems[0];
     if (!sample) return;
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
       new Notification(sample.morningLine, {
         body: sample.title,
         icon: '/pwa-192x192.png',
       });
-      setNotifFeedback('Notification de test envoyée sur cet appareil.');
+      setNotifFeedback('Notification du jour envoyée sur cet appareil.');
     } else {
       setNotifFeedback(
-        `Aperçu du message matinal (${prefs.time}) : « ${sample.morningLine} — ${sample.title} »`,
+        `Aperçu (${prefs.time}) : « ${sample.morningLine} — ${sample.title} »`,
       );
     }
   };
@@ -92,19 +104,60 @@ export function NewsView({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#E2DFD7] pb-6">
         <div>
           <p className="text-xs font-medium text-[#1C5D4E] mb-1">
-            Actualités & rendez-vous du matin
+            Actualités & conseils quotidiens personnalisés
           </p>
           <h1 className="font-display text-3xl md:text-4xl font-medium text-[#14191D]">
-            Conseils pratiques au quotidien
+            {personaMeta ? `Vos conseils · ${personaMeta.label}` : 'Conseils pratiques au quotidien'}
           </h1>
           <p className="text-sm text-[#4D5760] mt-2 max-w-2xl">
-            Beauté, tech, études, business ou design : des repères courts et fiables pour garder une longueur d’avance, reliés à nos formations et encadreurs.
+            Sélectionnés automatiquement chaque jour selon votre profil, votre filière et l’heure choisie.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={onOpenOnboarding}
+          className="min-h-[42px] px-4 py-2 bg-white border border-[#E2DFD7] hover:border-[#1C5D4E] rounded-lg text-xs font-medium text-[#14191D] inline-flex items-center gap-2 self-start cursor-pointer whitespace-nowrap"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[#1C5D4E]" />
+          Ajuster mon profil
+        </button>
       </div>
 
-      {/* PWA install prompt */}
-      <PWAInstallCard compact />
+      {/* Featured Personalized Daily Tip */}
+      {dailyTip && (
+        <section className="bg-[#E6EFEC] border border-[#1C5D4E]/30 rounded-2xl p-6 md:p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#1C5D4E]">
+              Votre conseil du jour · {dailyTip.category}
+            </span>
+            <span className="font-mono text-[#4D5760] tabular-nums">
+              {reachedHour
+                ? `Disponible depuis ${prefs.time}`
+                : `Programmé pour ${prefs.time}`}
+            </span>
+          </div>
+          <h2 className="font-display text-2xl md:text-3xl font-medium text-[#14191D] leading-snug">
+            {dailyTip.title}
+          </h2>
+          <p className="text-sm text-[#14191D]/85 leading-relaxed max-w-3xl">
+            {dailyTip.body}
+          </p>
+          <div className="bg-white/90 border border-[#1C5D4E]/20 rounded-xl p-4 text-sm text-[#14191D]">
+            <span className="font-semibold text-[#1C5D4E]">Action recommandée aujourd’hui : </span>
+            {dailyTip.actionTip}
+          </div>
+          {dailyTip.relatedDomain && (
+            <button
+              type="button"
+              onClick={() => onExploreDomain(dailyTip.relatedDomain)}
+              className="min-h-[40px] text-xs font-medium text-[#1C5D4E] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              Ouvrir les formations et vidéos « {dailyTip.relatedDomain} »
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Morning notification preferences */}
       <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-5">
@@ -115,10 +168,10 @@ export function NewsView({
             </div>
             <div>
               <h2 className="text-base font-semibold text-[#14191D]">
-                Notifications du matin sur votre téléphone
+                Heure & thématiques de votre conseil quotidien
               </h2>
               <p className="text-xs text-[#4D5760] mt-0.5 leading-relaxed">
-                Choisissez l’heure et vos thématiques favorites pour recevoir un conseil utile chaque matin.
+                Dès l’heure choisie, votre conseil personnalisé du jour est affiché automatiquement et déclenche une notification navigateur si autorisée.
               </p>
             </div>
           </div>
@@ -147,7 +200,7 @@ export function NewsView({
               onClick={handleTestNotification}
               className="min-h-[42px] px-3.5 py-2 rounded-lg bg-[#F7F6F2] hover:bg-[#EFEDE7] border border-[#E2DFD7] text-xs font-medium text-[#14191D] cursor-pointer whitespace-nowrap"
             >
-              Tester l’aperçu
+              Recevoir maintenant
             </button>
           </div>
         </div>
@@ -180,6 +233,8 @@ export function NewsView({
           </div>
         )}
       </section>
+
+      <PWAInstallCard compact />
 
       {/* Filter bar */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
