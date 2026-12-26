@@ -19,6 +19,8 @@ import {
   NewsItem,
   PaymentMethodId,
   PracticalCourse,
+  TutorApplication,
+  TutorApplicationStatus,
   TutorBooking,
   VideoPack,
 } from '../types';
@@ -223,6 +225,24 @@ export async function adminToggleCourseFeatured(idRaw: string, featured: boolean
   }
 }
 
+export async function adminUpdateCoursePrice(
+  idRaw: string,
+  priceFcfa: number,
+): Promise<void> {
+  const id = cleanId(idRaw);
+  const path = `practicalCourses/${id}`;
+  const safeFcfa = Math.max(0, Math.min(5000000, Math.round(Number(priceFcfa) || 0)));
+  try {
+    await updateDoc(doc(db, 'practicalCourses', id), {
+      priceFcfa: safeFcfa,
+      priceEur: Math.max(0, Math.min(10000, toEurApproxFromFcfa(safeFcfa))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function adminDeleteCourse(idRaw: string): Promise<void> {
   const id = cleanId(idRaw);
   const path = `practicalCourses/${id}`;
@@ -266,6 +286,24 @@ export async function adminCreateVideoPack(pack: VideoPack): Promise<void> {
     await setDoc(doc(db, 'videoPacks', id), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function adminUpdateVideoPackPrice(
+  idRaw: string,
+  priceFcfa: number,
+): Promise<void> {
+  const id = cleanId(idRaw);
+  const path = `videoPacks/${id}`;
+  const safeFcfa = Math.max(0, Math.min(5000000, Math.round(Number(priceFcfa) || 0)));
+  try {
+    await updateDoc(doc(db, 'videoPacks', id), {
+      priceFcfa: safeFcfa,
+      priceEur: Math.max(0, Math.min(10000, toEurApproxFromFcfa(safeFcfa))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -701,3 +739,149 @@ export async function adminFetchMembers(): Promise<CloudUserMember[]> {
     handleFirestoreError(err, OperationType.LIST, 'users');
   }
 }
+
+// ------------------------------------------------------------------
+// Tutor account applications (private: applicant + admin only)
+// ------------------------------------------------------------------
+function mapTutorApplicationDoc(id: string, x: Record<string, unknown>): TutorApplication {
+  const createdTs = x.createdAt as { toDate?: () => Date } | undefined;
+  const updatedTs = x.updatedAt as { toDate?: () => Date } | undefined;
+  return {
+    id,
+    userId: String(x.userId ?? ''),
+    applicantName: String(x.applicantName ?? ''),
+    specialty: String(x.specialty ?? ''),
+    bio: String(x.bio ?? ''),
+    focusAreas: Array.isArray(x.focusAreas) ? x.focusAreas.map(String) : [],
+    desiredRateFcfa: Number(x.desiredRateFcfa ?? 0),
+    agreedRateFcfa: typeof x.agreedRateFcfa === 'number' ? x.agreedRateFcfa : undefined,
+    compensationPreference:
+      (x.compensationPreference as TutorApplication['compensationPreference']) ??
+      'À discuter avec ESP',
+    availability: String(x.availability ?? ''),
+    nextSlots: Array.isArray(x.nextSlots) ? x.nextSlots.map(String) : [],
+    contactChannel: (x.contactChannel as TutorApplication['contactChannel']) ?? 'WhatsApp',
+    contactValue: String(x.contactValue ?? ''),
+    message: String(x.message ?? ''),
+    status: (x.status as TutorApplicationStatus) ?? 'En attente',
+    adminNote: typeof x.adminNote === 'string' ? x.adminNote : undefined,
+    createdAt: createdTs?.toDate?.()?.toISOString?.() ?? new Date().toISOString(),
+    updatedAt: updatedTs?.toDate?.()?.toISOString?.(),
+  };
+}
+
+export async function createTutorApplication(
+  application: Omit<TutorApplication, 'userId' | 'status' | 'createdAt' | 'updatedAt' | 'agreedRateFcfa' | 'adminNote'>,
+): Promise<TutorApplication> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('AUTH_REQUIRED');
+  const id = cleanId(application.id);
+  const path = `tutorApplications/${id}`;
+  const safeRate = Math.max(0, Math.min(2500000, Math.round(Number(application.desiredRateFcfa) || 0)));
+  const focusAreas = application.focusAreas
+    .map((s) => clampStr(s, 60))
+    .filter(Boolean)
+    .slice(0, 8);
+  const nextSlots = (
+    application.nextSlots.length > 0 ? application.nextSlots : ['Sur rendez-vous']
+  )
+    .map((s) => clampStr(s, 60))
+    .filter(Boolean)
+    .slice(0, 8);
+  try {
+    await setDoc(doc(db, 'tutorApplications', id), {
+      userId: uid,
+      applicantName: clampStr(application.applicantName || 'Candidat ESP', 100),
+      specialty: clampStr(application.specialty, 120),
+      bio: clampStr(application.bio, 600),
+      focusAreas,
+      desiredRateFcfa: safeRate,
+      compensationPreference: application.compensationPreference,
+      availability: clampStr(application.availability || 'Sur rendez-vous', 120),
+      nextSlots,
+      contactChannel: application.contactChannel,
+      contactValue: clampStr(application.contactValue, 160),
+      message: clampStr(application.message || '', 800),
+      status: 'En attente',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...application,
+      id,
+      userId: uid,
+      focusAreas,
+      nextSlots,
+      desiredRateFcfa: safeRate,
+      status: 'En attente',
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchUserTutorApplications(uid: string): Promise<TutorApplication[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'tutorApplications'), where('userId', '==', uid), limit(20)),
+    );
+    return snap.docs
+      .map((d) => mapTutorApplicationDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'tutorApplications');
+  }
+}
+
+export async function adminFetchTutorApplications(): Promise<TutorApplication[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'tutorApplications'), limit(100)));
+    return snap.docs
+      .map((d) => mapTutorApplicationDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'tutorApplications');
+  }
+}
+
+export async function adminReviewTutorApplication(
+  idRaw: string,
+  review: {
+    status: TutorApplicationStatus;
+    agreedRateFcfa?: number;
+    adminNote?: string;
+  },
+): Promise<void> {
+  const id = cleanId(idRaw);
+  const path = `tutorApplications/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      status: review.status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof review.agreedRateFcfa === 'number' && Number.isFinite(review.agreedRateFcfa)) {
+      payload.agreedRateFcfa = Math.max(
+        0,
+        Math.min(2500000, Math.round(review.agreedRateFcfa)),
+      );
+    }
+    if (typeof review.adminNote === 'string') {
+      payload.adminNote = clampStr(review.adminNote, 600);
+    }
+    await updateDoc(doc(db, 'tutorApplications', id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteTutorApplication(idRaw: string): Promise<void> {
+  const id = cleanId(idRaw);
+  const path = `tutorApplications/${id}`;
+  try {
+    await deleteDoc(doc(db, 'tutorApplications', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+

@@ -257,6 +257,56 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TutorApplication": {
+      "title": "TutorApplication",
+      "description": "Demande privée de création de compte encadreur, soumise à validation et discussion avec l'administrateur.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "specialty": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "bio": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "focusAreas": { "type": "array" },
+        "desiredRateFcfa": { "type": "number" },
+        "agreedRateFcfa": { "type": "number" },
+        "compensationPreference": {
+          "type": "string",
+          "enum": ["Partage 85% / 15%", "Forfait fixe par séance", "À discuter avec ESP"]
+        },
+        "availability": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nextSlots": { "type": "array" },
+        "contactChannel": {
+          "type": "string",
+          "enum": ["WhatsApp", "Téléphone", "E-mail"]
+        },
+        "contactValue": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 800 },
+        "status": {
+          "type": "string",
+          "enum": ["En attente", "En discussion", "Approuvée", "Refusée"]
+        },
+        "adminNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "applicantName",
+        "specialty",
+        "bio",
+        "focusAreas",
+        "desiredRateFcfa",
+        "compensationPreference",
+        "availability",
+        "nextSlots",
+        "contactChannel",
+        "contactValue",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -283,6 +333,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserMemberProfile" },
       "description": "Profil d'inscription et préférences apprenant (sans email/téléphone), visible par son propriétaire et l'administrateur."
+    },
+    "/tutorApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/TutorApplication" },
+      "description": "Demandes de création de compte encadreur (privées entre le candidat et l'administrateur)."
     }
   }
 }

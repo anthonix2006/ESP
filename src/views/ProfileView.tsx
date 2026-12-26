@@ -9,7 +9,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
-import { AppRoute, EspState } from '../types';
+import { AppRoute, EspState, TutorApplication } from '../types';
 import { DECLICS_ESP, POSSIBILITY_TRACKS, VIDEO_PACKS } from '../data/espData';
 import { describeLevelLabel } from '../services/synapterEngine';
 import {
@@ -24,6 +24,7 @@ interface ProfileViewProps {
   isAdmin: boolean;
   authBusy: boolean;
   authError: string | null;
+  latestTutorApplication?: TutorApplication;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onEditOnboarding: () => void;
@@ -41,6 +42,7 @@ export function ProfileView({
   isAdmin,
   authBusy,
   authError,
+  latestTutorApplication,
   onSignInGoogle,
   onSignOutGoogle,
   onEditOnboarding,
@@ -235,22 +237,41 @@ export function ProfileView({
         <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="text-xs font-medium text-[#1C5D4E]">
-              {state.tutorAccount?.enabled ? 'Profil tuteur actif' : 'Devenir encadreur'}
+              {latestTutorApplication
+                ? `Demande encadreur : ${latestTutorApplication.status}`
+                : state.tutorAccount?.enabled
+                  ? 'Profil tuteur actif'
+                  : 'Devenir encadreur'}
             </div>
             <h2 className="font-display text-xl font-medium text-[#14191D]">
               Espace tuteur & revenus
             </h2>
             <p className="text-sm text-[#4D5760] leading-relaxed">
-              {state.tutorAccount?.enabled
-                ? `${state.tutorAccount.specialty} · ${formatFcfa(
-                    resolvePriceFcfa(
-                      state.tutorAccount.sessionRateFcfa,
-                      state.tutorAccount.sessionRateEur,
-                    ),
-                    { perHour: true },
-                  )} · ${state.tutorAccount.availability}`
-                : 'Ouvrez votre fiche encadreur, définissez vos créneaux et suivez vos séances et revenus estimés en FCFA (85 % net tuteur).'}
+              {latestTutorApplication
+                ? latestTutorApplication.status === 'Approuvée'
+                  ? `Votre profil ${latestTutorApplication.specialty} est validé (${formatFcfa(
+                      latestTutorApplication.agreedRateFcfa ??
+                        latestTutorApplication.desiredRateFcfa,
+                      { perHour: true },
+                    )}).`
+                  : latestTutorApplication.status === 'Refusée'
+                    ? 'Votre dernière demande n’a pas été retenue. Vous pouvez proposer une nouvelle fiche.'
+                    : `Demande pour « ${latestTutorApplication.specialty} » transmise à l’administrateur ESP pour validation et échange sur la rémunération.`
+                : state.tutorAccount?.enabled
+                  ? `${state.tutorAccount.specialty} · ${formatFcfa(
+                      resolvePriceFcfa(
+                        state.tutorAccount.sessionRateFcfa,
+                        state.tutorAccount.sessionRateEur,
+                      ),
+                      { perHour: true },
+                    )} · ${state.tutorAccount.availability}`
+                  : 'Proposez votre profil encadreur : l’administrateur ESP vous contactera pour discuter de votre rôle et de votre rémunération avant publication.'}
             </p>
+            {latestTutorApplication?.adminNote && (
+              <div className="text-xs text-[#4D5760] bg-[#F7F6F2] border border-[#E2DFD7] rounded-lg px-3 py-2 italic">
+                Note admin : « {latestTutorApplication.adminNote} »
+              </div>
+            )}
             {unlockedPacks.length > 0 && (
               <div className="text-xs text-[#6C757D] pt-2 border-t border-[#E2DFD7]">
                 Packs vidéo débloqués : {unlockedPacks.map((p) => p.title.split(':')[0]).join(' · ')}
@@ -263,7 +284,9 @@ export function ProfileView({
             className="min-h-[44px] px-4 py-2 bg-[#14191D] text-white text-sm font-medium rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer self-start"
           >
             <UserPlus className="w-4 h-4" />
-            {state.tutorAccount?.enabled ? 'Gérer mon espace tuteur' : 'Créer ma fiche tuteur'}
+            {latestTutorApplication
+              ? 'Voir ma demande encadreur'
+              : 'Demander un compte tuteur'}
           </button>
         </section>
       </div>

@@ -236,6 +236,38 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidTutorApplication(data) {
+      return data.keys().hasAll([
+        'userId', 'applicantName', 'specialty', 'bio', 'focusAreas',
+        'desiredRateFcfa', 'compensationPreference', 'availability', 'nextSlots',
+        'contactChannel', 'contactValue', 'message', 'status',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'applicantName', 'specialty', 'bio', 'focusAreas',
+        'desiredRateFcfa', 'agreedRateFcfa', 'compensationPreference',
+        'availability', 'nextSlots', 'contactChannel', 'contactValue',
+        'message', 'status', 'adminNote', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 100 &&
+      data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 120 &&
+      data.bio is string && data.bio.size() >= 2 && data.bio.size() <= 600 &&
+      isBoundedStringList(data.focusAreas, 8) &&
+      data.desiredRateFcfa is number && data.desiredRateFcfa >= 0 && data.desiredRateFcfa <= 2500000 &&
+      (!('agreedRateFcfa' in data) || (data.agreedRateFcfa is number && data.agreedRateFcfa >= 0 && data.agreedRateFcfa <= 2500000)) &&
+      data.compensationPreference in ['Partage 85% / 15%', 'Forfait fixe par séance', 'À discuter avec ESP'] &&
+      data.availability is string && data.availability.size() >= 2 && data.availability.size() <= 120 &&
+      isBoundedStringList(data.nextSlots, 8) &&
+      data.contactChannel in ['WhatsApp', 'Téléphone', 'E-mail'] &&
+      data.contactValue is string && data.contactValue.size() >= 3 && data.contactValue.size() <= 160 &&
+      data.message is string && data.message.size() <= 800 &&
+      data.status in ['En attente', 'En discussion', 'Approuvée', 'Refusée'] &&
+      (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 600)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // ------------------------------------------------------------------
     // Public read-only catalog collections (admin-only writes)
     // ------------------------------------------------------------------
@@ -379,6 +411,35 @@ service cloud.firestore {
           'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ------------------------------------------------------------------
+    // Tutor account applications (private: applicant + admin only)
+    // ------------------------------------------------------------------
+    match /tutorApplications/{applicationId} {
+      allow get: if isValidId(applicationId) && isVerifiedUser()
+        && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(applicationId)
+        && isValidTutorApplication(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'En attente'
+        && !('agreedRateFcfa' in incoming())
+        && !('adminNote' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(applicationId)
+        && isValidTutorApplication(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'agreedRateFcfa', 'adminNote', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(applicationId);
     }
   }
 }

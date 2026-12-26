@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Plus,
@@ -10,6 +10,9 @@ import {
   RefreshCw,
   Upload,
   ExternalLink,
+  CheckCircle2,
+  MessageSquare,
+  XCircle,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
@@ -21,6 +24,8 @@ import {
   NewsCategory,
   NewsItem,
   PracticalCourse,
+  TutorApplication,
+  TutorApplicationStatus,
   VideoPack,
 } from '../types';
 import { CloudBooking, CloudUserMember } from '../services/espCloud';
@@ -44,6 +49,7 @@ interface AdminViewProps {
   cloudError: string | null;
   cloudBookings: CloudBooking[];
   cloudMembers: CloudUserMember[];
+  tutorApplications: TutorApplication[];
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onSeedCatalog: () => void;
@@ -51,12 +57,21 @@ interface AdminViewProps {
   onBack: () => void;
   onAddCourse: (course: PracticalCourse) => void;
   onToggleCourseFeatured: (id: string) => void;
+  onUpdateCoursePrice: (id: string, priceFcfa: number) => void;
   onDeleteCourse: (id: string) => void;
   onAddPack: (pack: VideoPack) => void;
+  onUpdatePackPrice: (id: string, priceFcfa: number) => void;
   onDeletePack: (id: string) => void;
   onAddTutor: (tutor: MentorProfile) => void;
   onDeleteTutor: (id: string) => void;
   onUpdateTutorRate: (id: string, rate: number) => void;
+  onReviewTutorApplication: (
+    application: TutorApplication,
+    status: TutorApplicationStatus,
+    agreedRateFcfa: number,
+    adminNote: string,
+  ) => void;
+  onDeleteTutorApplication: (id: string) => void;
   onAddNews: (item: NewsItem) => void;
   onDeleteNews: (id: string) => void;
 }
@@ -124,6 +139,235 @@ function PersonaPicker({
   );
 }
 
+function InlinePriceEditor({
+  valueFcfa,
+  label,
+  onSave,
+}: {
+  valueFcfa: number;
+  label: string;
+  onSave: (nextFcfa: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(valueFcfa));
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  useEffect(() => {
+    setDraft(String(valueFcfa));
+  }, [valueFcfa]);
+
+  const parsed = Math.max(0, Math.round(Number(draft) || 0));
+  const dirty = parsed !== valueFcfa;
+
+  const commit = () => {
+    onSave(parsed);
+    setSavedFlash(true);
+    window.setTimeout(() => setSavedFlash(false), 1600);
+  };
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[11px] text-[#6C757D] whitespace-nowrap">{label}</span>
+      <input
+        type="number"
+        min={0}
+        step={500}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (dirty) commit();
+          }
+        }}
+        className="w-24 min-h-[36px] px-2 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs font-mono tabular-nums focus:outline-none focus:border-[#1C5D4E]"
+      />
+      <button
+        type="button"
+        disabled={!dirty}
+        onClick={commit}
+        className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+          dirty
+            ? 'bg-[#1C5D4E] hover:bg-[#15483C] text-white cursor-pointer'
+            : savedFlash
+              ? 'bg-[#E6EFEC] text-[#1C5D4E]'
+              : 'bg-[#EFEDE7] text-[#8E959C] cursor-default'
+        }`}
+      >
+        {savedFlash && !dirty ? 'Enregistré' : 'OK'}
+      </button>
+    </div>
+  );
+}
+
+function buildContactHref(app: TutorApplication): string | null {
+  const raw = app.contactValue.trim();
+  if (!raw) return null;
+  if (app.contactChannel === 'E-mail' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
+    return `mailto:${encodeURIComponent(raw)}?subject=${encodeURIComponent('ESP — Votre demande d’encadreur')}`;
+  }
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length >= 8) {
+    const waDigits = digits.length === 9 && digits.startsWith('6') ? `237${digits}` : digits;
+    if (app.contactChannel === 'WhatsApp') {
+      return `https://wa.me/${waDigits}?text=${encodeURIComponent(
+        `Bonjour ${app.applicantName}, merci pour votre demande d’encadreur sur ESP (${app.specialty}).`,
+      )}`;
+    }
+    return `tel:+${waDigits}`;
+  }
+  return null;
+}
+
+function TutorApplicationCard({
+  application,
+  busy,
+  onReview,
+  onDelete,
+}: {
+  application: TutorApplication;
+  busy: boolean;
+  onReview: (
+    status: TutorApplicationStatus,
+    agreedRateFcfa: number,
+    adminNote: string,
+  ) => void;
+  onDelete: () => void;
+}) {
+  const [agreedRate, setAgreedRate] = useState(
+    application.agreedRateFcfa ?? application.desiredRateFcfa,
+  );
+  const [note, setNote] = useState(application.adminNote ?? '');
+  const contactHref = buildContactHref(application);
+
+  return (
+    <div className="p-5 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-[#14191D]">
+              {application.applicantName}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                application.status === 'Approuvée'
+                  ? 'bg-[#E6EFEC] text-[#1C5D4E]'
+                  : application.status === 'Refusée'
+                    ? 'bg-[#FDF4F3] text-[#7D2E24]'
+                    : 'bg-[#FFFBEB] text-[#7A5908]'
+              }`}
+            >
+              {application.status}
+            </span>
+          </div>
+          <div className="text-xs text-[#6C757D] mt-0.5">
+            {application.specialty} · Souhaité :{' '}
+            <span className="font-mono text-[#14191D]">
+              {formatFcfa(application.desiredRateFcfa, { perHour: true })}
+            </span>{' '}
+            · {application.compensationPreference}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
+          aria-label="Supprimer la demande"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      </div>
+
+      <p className="text-xs text-[#4D5760] leading-relaxed">{application.bio}</p>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6C757D]">
+        <span>
+          Contact privé ({application.contactChannel}) :{' '}
+          <strong className="text-[#14191D]">{application.contactValue}</strong>
+        </span>
+        {contactHref && (
+          <a
+            href={contactHref}
+            target={application.contactChannel === 'WhatsApp' ? '_blank' : undefined}
+            rel={
+              application.contactChannel === 'WhatsApp'
+                ? 'noopener noreferrer'
+                : undefined
+            }
+            className="text-[#1C5D4E] font-medium hover:underline inline-flex items-center gap-1"
+          >
+            <ExternalLink className="w-3 h-3" />
+            Contacter sur {application.contactChannel}
+          </a>
+        )}
+      </div>
+
+      {application.message && (
+        <div className="text-xs text-[#4D5760] bg-[#F7F6F2] rounded-lg px-3 py-2">
+          Message : « {application.message} »
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+        <div>
+          <label className="block text-[11px] text-[#6C757D] mb-1">
+            Tarif convenu (FCFA / h)
+          </label>
+          <input
+            type="number"
+            min={0}
+            step={500}
+            value={agreedRate}
+            onChange={(e) => setAgreedRate(Math.max(0, Number(e.target.value) || 0))}
+            className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs font-mono tabular-nums"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] text-[#6C757D] mb-1">
+            Note visible par le candidat (rémunération, créneau d’échange…)
+          </label>
+          <input
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ex : Échange WhatsApp prévu jeudi, accord 10 000 FCFA/h"
+            className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 pt-1">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onReview('En discussion', agreedRate, note)}
+          className="min-h-[38px] px-3 bg-[#FFFBEB] border border-[#E4C97A] text-[#5C4406] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          En discussion
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onReview('Approuvée', agreedRate, note)}
+          className="min-h-[38px] px-3.5 bg-[#1C5D4E] hover:bg-[#15483C] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Approuver & publier
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onReview('Refusée', agreedRate, note)}
+          className="min-h-[38px] px-3 bg-white border border-[#C97B70] text-[#7D2E24] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <XCircle className="w-3.5 h-3.5" />
+          Refuser
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AdminView({
   state,
   authUser,
@@ -136,6 +380,7 @@ export function AdminView({
   cloudError,
   cloudBookings,
   cloudMembers,
+  tutorApplications,
   onSignInGoogle,
   onSignOutGoogle,
   onSeedCatalog,
@@ -143,16 +388,23 @@ export function AdminView({
   onBack,
   onAddCourse,
   onToggleCourseFeatured,
+  onUpdateCoursePrice,
   onDeleteCourse,
   onAddPack,
+  onUpdatePackPrice,
   onDeletePack,
   onAddTutor,
   onDeleteTutor,
   onUpdateTutorRate,
+  onReviewTutorApplication,
+  onDeleteTutorApplication,
   onAddNews,
   onDeleteNews,
 }: AdminViewProps) {
   const [tab, setTab] = useState<'overview' | 'courses' | 'packs' | 'profiles' | 'news'>('overview');
+  const pendingAppsCount = tutorApplications.filter(
+    (a) => a.status === 'En attente' || a.status === 'En discussion',
+  ).length;
 
   // New Course form
   const [cTitle, setCTitle] = useState('');
@@ -465,7 +717,13 @@ export function AdminView({
               { id: 'overview' as const, label: 'Vue globale' },
               { id: 'courses' as const, label: 'Formations' },
               { id: 'packs' as const, label: 'Packs vidéo' },
-              { id: 'profiles' as const, label: 'Profils & tuteurs' },
+              {
+                id: 'profiles' as const,
+                label:
+                  pendingAppsCount > 0
+                    ? `Profils & tuteurs (${pendingAppsCount})`
+                    : 'Profils & tuteurs',
+              },
               { id: 'news' as const, label: 'Actualités' },
             ].map((item) => (
               <button
@@ -515,8 +773,8 @@ export function AdminView({
             {[
               { label: 'Formations actives', value: state.practicalCourses.length },
               { label: 'Packs vidéo', value: state.videoPacks.length },
+              { label: 'Demandes tuteurs', value: pendingAppsCount },
               { label: 'Réservations reçues', value: confirmedBookings.length },
-              { label: 'Testeurs inscrits', value: cloudMembers.length },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -709,12 +967,15 @@ export function AdminView({
 
           <div className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
             {state.practicalCourses.map((course) => (
-              <div key={course.id} className="p-5 flex items-start justify-between gap-4">
+              <div
+                key={course.id}
+                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
                 <div className="min-w-0">
                   <div className="text-xs text-[#6C757D]">
                     <span className="text-[#1C5D4E] font-medium">{course.domain}</span> ·{' '}
                     {course.instructor} · {course.hoursLabel} ·{' '}
-                    <span className="font-mono tabular-nums">
+                    <span className="font-mono tabular-nums text-[#14191D]">
                       {formatFcfa(resolvePriceFcfa(course.priceFcfa, course.priceEur))}
                     </span>
                   </div>
@@ -732,11 +993,16 @@ export function AdminView({
                     </a>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <InlinePriceEditor
+                    valueFcfa={resolvePriceFcfa(course.priceFcfa, course.priceEur)}
+                    label="FCFA"
+                    onSave={(nextFcfa) => onUpdateCoursePrice(course.id, nextFcfa)}
+                  />
                   <button
                     type="button"
                     onClick={() => onToggleCourseFeatured(course.id)}
-                    className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border cursor-pointer ${
+                    className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border cursor-pointer ${
                       course.featured
                         ? 'bg-[#E6EFEC] border-[#1C5D4E]/30 text-[#1C5D4E]'
                         : 'bg-[#F7F6F2] border-[#E2DFD7] text-[#6C757D]'
@@ -748,7 +1014,7 @@ export function AdminView({
                   <button
                     type="button"
                     onClick={() => onDeleteCourse(course.id)}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
                     aria-label="Supprimer la formation"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -877,7 +1143,10 @@ export function AdminView({
 
           <div className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
             {state.videoPacks.map((pack) => (
-              <div key={pack.id} className="p-5 flex items-start justify-between gap-4">
+              <div
+                key={pack.id}
+                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
                 <div className="min-w-0">
                   <div className="text-xs text-[#6C757D]">
                     {pack.instructor} · {pack.videosCount} vidéos · {pack.totalDuration} ·{' '}
@@ -899,14 +1168,21 @@ export function AdminView({
                     </a>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onDeletePack(pack.id)}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer shrink-0"
-                  aria-label="Supprimer le pack vidéo"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <InlinePriceEditor
+                    valueFcfa={resolvePriceFcfa(pack.priceFcfa, pack.priceEur)}
+                    label="FCFA"
+                    onSave={(nextFcfa) => onUpdatePackPrice(pack.id, nextFcfa)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onDeletePack(pack.id)}
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer shrink-0"
+                    aria-label="Supprimer le pack vidéo"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -974,9 +1250,40 @@ export function AdminView({
           </form>
 
           <div className="lg:col-span-7 space-y-6">
+            {/* Tutor Account Applications Queue */}
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
+              <div className="px-5 py-3.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#14191D]">
+                  Demandes de compte encadreur ({tutorApplications.length})
+                </span>
+                {pendingAppsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#FFFBEB] text-[#7A5908] text-[11px] font-medium">
+                    {pendingAppsCount} à traiter
+                  </span>
+                )}
+              </div>
+              {tutorApplications.length > 0 ? (
+                tutorApplications.map((app) => (
+                  <TutorApplicationCard
+                    key={app.id}
+                    application={app}
+                    busy={cloudBusy}
+                    onReview={(status, agreedRateFcfa, adminNote) =>
+                      onReviewTutorApplication(app, status, agreedRateFcfa, adminNote)
+                    }
+                    onDelete={() => onDeleteTutorApplication(app.id)}
+                  />
+                ))
+              ) : (
+                <div className="p-5 text-xs text-[#4D5760]">
+                  Aucune demande de création de compte encadreur reçue pour le moment. Dès qu’un formateur remplit le formulaire, son dossier privé apparaîtra ici.
+                </div>
+              )}
+            </div>
+
             <div className="bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#E2DFD7]">
               <div className="px-5 py-3.5 text-xs font-semibold text-[#14191D]">
-                Encadreurs & formateurs ({state.mentors.length})
+                Encadreurs & formateurs publiés ({state.mentors.length})
               </div>
               {state.mentors.map((mentor) => (
                 <div
@@ -989,22 +1296,16 @@ export function AdminView({
                       {mentor.role} · {mentor.focusAreas.join(', ')}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <label className="text-xs text-[#6C757D]">FCFA/h</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={resolvePriceFcfa(mentor.sessionRateFcfa, mentor.sessionRateEur)}
-                      onChange={(e) =>
-                        onUpdateTutorRate(mentor.id, Math.max(0, Number(e.target.value) || 0))
-                      }
-                      className="w-28 min-h-[40px] px-2.5 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] text-xs font-mono tabular-nums"
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <InlinePriceEditor
+                      valueFcfa={resolvePriceFcfa(mentor.sessionRateFcfa, mentor.sessionRateEur)}
+                      label="FCFA/h"
+                      onSave={(nextFcfa) => onUpdateTutorRate(mentor.id, nextFcfa)}
                     />
                     <button
                       type="button"
                       onClick={() => onDeleteTutor(mentor.id)}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#6C757D] hover:text-[#7D2E24] hover:bg-[#FDF4F3] cursor-pointer"
                       aria-label="Retirer ce profil"
                     >
                       <Trash2 className="w-4 h-4" />

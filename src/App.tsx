@@ -16,7 +16,7 @@ import {
   EspState,
   MentorProfile,
   NewsItem,
-  TutorAccount,
+  TutorApplication,
   TutorBooking,
   VideoPack,
 } from './types';
@@ -40,19 +40,26 @@ import {
   adminDeleteCourse,
   adminDeleteMentor,
   adminDeleteNews,
+  adminDeleteTutorApplication,
   adminDeleteVideoPack,
   adminFetchAllBookings,
   adminFetchMembers,
+  adminFetchTutorApplications,
+  adminReviewTutorApplication,
   adminSeedInitialCatalog,
   adminToggleCourseFeatured,
+  adminUpdateCoursePrice,
   adminUpdateMentorRate,
+  adminUpdateVideoPackPrice,
   cancelCloudBooking,
   CloudBooking,
   CloudUserMember,
   createCloudBooking,
+  createTutorApplication,
   fetchPublicCatalog,
   fetchUserBookings,
   fetchUserMemberProfile,
+  fetchUserTutorApplications,
   syncUserMemberProfile,
 } from './services/espCloud';
 import {
@@ -117,6 +124,8 @@ export default function App() {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudBookings, setCloudBookings] = useState<CloudBooking[]>([]);
   const [cloudMembers, setCloudMembers] = useState<CloudUserMember[]>([]);
+  const [myTutorApplications, setMyTutorApplications] = useState<TutorApplication[]>([]);
+  const [cloudTutorApplications, setCloudTutorApplications] = useState<TutorApplication[]>([]);
   const [dailyTipBanner, setDailyTipBanner] = useState<NewsItem | null>(null);
   const promptedOnboardingUidRef = useRef<string | null>(null);
   const stateRef = useRef(state);
@@ -167,12 +176,14 @@ export default function App() {
     setCloudBusy(true);
     setCloudError(null);
     try {
-      const [allBookings, members] = await Promise.all([
+      const [allBookings, members, apps] = await Promise.all([
         adminFetchAllBookings(),
         adminFetchMembers(),
+        adminFetchTutorApplications(),
       ]);
       setCloudBookings(allBookings);
       setCloudMembers(members);
+      setCloudTutorApplications(apps);
       await loadCatalogFromCloud();
     } catch {
       setCloudError('Impossible de rafraîchir toutes les données depuis Firestore.');
@@ -193,14 +204,18 @@ export default function App() {
       if (!user || !user.emailVerified) {
         setCloudBookings([]);
         setCloudMembers([]);
+        setMyTutorApplications([]);
+        setCloudTutorApplications([]);
         return;
       }
-      // Sync profile & fetch user's cloud bookings
+      // Sync profile & fetch user's cloud bookings & tutor applications
       try {
-        const [member, myBookings] = await Promise.all([
+        const [member, myBookings, myApps] = await Promise.all([
           fetchUserMemberProfile(user.uid),
           fetchUserBookings(user.uid),
+          fetchUserTutorApplications(user.uid),
         ]);
+        setMyTutorApplications(myApps);
         if (member) {
           setState((prev) => ({
             ...prev,
@@ -350,33 +365,21 @@ export default function App() {
     [authUser, isAdmin, loadAdminCloudData],
   );
 
-  const handleSaveTutorAccount = useCallback((account: TutorAccount) => {
-    setState((prev) => {
-      const mentorEntry: MentorProfile = {
-        id: account.tutorId,
-        name: prev.profile.name,
-        role: account.specialty,
-        focusAreas: account.focusAreas,
-        approach: account.bio,
-        availability: account.availability,
-        sessionRateEur: account.sessionRateEur,
-        sessionRateFcfa: account.sessionRateFcfa,
-        discoveryFree: true,
-        experienceYears: 1,
-        nextSlots: account.nextSlots.length > 0 ? account.nextSlots : ['Sur rendez-vous'],
-        isUserCreated: true,
-      };
-      const exists = prev.mentors.some((m) => m.id === account.tutorId);
-      const mentors = exists
-        ? prev.mentors.map((m) => (m.id === account.tutorId ? mentorEntry : m))
-        : [mentorEntry, ...prev.mentors];
-      return {
-        ...prev,
-        tutorAccount: account,
-        mentors,
-      };
-    });
-  }, []);
+  const handleSubmitTutorApplication = useCallback(
+    async (
+      application: Omit<
+        TutorApplication,
+        'userId' | 'status' | 'createdAt' | 'updatedAt' | 'agreedRateFcfa' | 'adminNote'
+      >,
+    ) => {
+      const created = await createTutorApplication(application);
+      setMyTutorApplications((prev) => [created, ...prev]);
+      if (isAdmin) {
+        setCloudTutorApplications((prev) => [created, ...prev]);
+      }
+    },
+    [isAdmin],
+  );
 
   useEffect(() => {
     saveEspState(state);
@@ -814,6 +817,7 @@ export default function App() {
             isAdmin={isAdmin}
             authBusy={authBusy}
             authError={authError}
+            latestTutorApplication={myTutorApplications[0]}
             onSignInGoogle={handleSignInGoogle}
             onSignOutGoogle={handleSignOutGoogle}
             onEditOnboarding={() => setOnboardingOpen(true)}
@@ -853,6 +857,7 @@ export default function App() {
             cloudError={cloudError}
             cloudBookings={cloudBookings}
             cloudMembers={cloudMembers}
+            tutorApplications={cloudTutorApplications}
             onSignInGoogle={handleSignInGoogle}
             onSignOutGoogle={handleSignOutGoogle}
             onSeedCatalog={async () => {
@@ -906,6 +911,25 @@ export default function App() {
                 setCloudError('Impossible de modifier le statut À la une.');
               }
             }}
+            onUpdateCoursePrice={async (id, priceFcfa) => {
+              setState((prev) => ({
+                ...prev,
+                practicalCourses: prev.practicalCourses.map((c) =>
+                  c.id === id
+                    ? {
+                        ...c,
+                        priceFcfa,
+                        priceEur: toEurApproxFromFcfa(priceFcfa),
+                      }
+                    : c,
+                ),
+              }));
+              try {
+                await adminUpdateCoursePrice(id, priceFcfa);
+              } catch {
+                setCloudError('Impossible de mettre à jour le prix de cette formation.');
+              }
+            }}
             onDeleteCourse={async (id) => {
               try {
                 await adminDeleteCourse(id);
@@ -932,6 +956,25 @@ export default function App() {
                 setCloudError('Impossible d’enregistrer ce pack vidéo dans Firestore.');
               } finally {
                 setCloudBusy(false);
+              }
+            }}
+            onUpdatePackPrice={async (id, priceFcfa) => {
+              setState((prev) => ({
+                ...prev,
+                videoPacks: prev.videoPacks.map((p) =>
+                  p.id === id
+                    ? {
+                        ...p,
+                        priceFcfa,
+                        priceEur: toEurApproxFromFcfa(priceFcfa),
+                      }
+                    : p,
+                ),
+              }));
+              try {
+                await adminUpdateVideoPackPrice(id, priceFcfa);
+              } catch {
+                setCloudError('Impossible de mettre à jour le prix de ce pack vidéo.');
               }
             }}
             onDeletePack={async (id: string) => {
@@ -990,6 +1033,76 @@ export default function App() {
                 await adminUpdateMentorRate(id, rateFcfa);
               } catch {
                 setCloudError('Impossible de mettre à jour ce tarif.');
+              }
+            }}
+            onReviewTutorApplication={async (application, status, agreedRateFcfa, adminNote) => {
+              setCloudBusy(true);
+              setCloudError(null);
+              try {
+                await adminReviewTutorApplication(application.id, {
+                  status,
+                  agreedRateFcfa,
+                  adminNote,
+                });
+                setCloudTutorApplications((prev) =>
+                  prev.map((a) =>
+                    a.id === application.id
+                      ? { ...a, status, agreedRateFcfa, adminNote }
+                      : a,
+                  ),
+                );
+                setMyTutorApplications((prev) =>
+                  prev.map((a) =>
+                    a.id === application.id
+                      ? { ...a, status, agreedRateFcfa, adminNote }
+                      : a,
+                  ),
+                );
+                if (status === 'Approuvée') {
+                  const mentorId = `mentor-app-${application.id}`;
+                  const publishedTutor: MentorProfile = {
+                    id: mentorId,
+                    name: application.applicantName,
+                    role: application.specialty,
+                    focusAreas:
+                      application.focusAreas.length > 0
+                        ? application.focusAreas
+                        : ['Accompagnement'],
+                    approach: application.bio,
+                    availability: application.availability || 'Sur rendez-vous',
+                    sessionRateFcfa: agreedRateFcfa,
+                    sessionRateEur: toEurApproxFromFcfa(agreedRateFcfa),
+                    discoveryFree: true,
+                    experienceYears: 2,
+                    nextSlots:
+                      application.nextSlots.length > 0
+                        ? application.nextSlots
+                        : ['Sur rendez-vous'],
+                  };
+                  await adminCreateMentor(publishedTutor);
+                  setState((prev) => {
+                    const exists = prev.mentors.some((m) => m.id === mentorId);
+                    return {
+                      ...prev,
+                      mentors: exists
+                        ? prev.mentors.map((m) => (m.id === mentorId ? publishedTutor : m))
+                        : [publishedTutor, ...prev.mentors],
+                    };
+                  });
+                }
+              } catch {
+                setCloudError('Impossible de mettre à jour cette demande encadreur.');
+              } finally {
+                setCloudBusy(false);
+              }
+            }}
+            onDeleteTutorApplication={async (id) => {
+              try {
+                await adminDeleteTutorApplication(id);
+                setCloudTutorApplications((prev) => prev.filter((a) => a.id !== id));
+                setMyTutorApplications((prev) => prev.filter((a) => a.id !== id));
+              } catch {
+                setCloudError('Impossible de supprimer cette demande.');
               }
             }}
             onAddNews={async (item) => {
@@ -1165,8 +1278,12 @@ export default function App() {
       <TutorStudioModal
         open={tutorStudioOpen}
         state={state}
+        authUser={authUser}
+        authBusy={authBusy}
+        myApplications={myTutorApplications}
+        onSignInGoogle={handleSignInGoogle}
         onClose={() => setTutorStudioOpen(false)}
-        onSaveTutorAccount={handleSaveTutorAccount}
+        onSubmitApplication={handleSubmitTutorApplication}
       />
     </div>
   );

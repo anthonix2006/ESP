@@ -300,6 +300,38 @@ export interface TutorBooking {
   createdAt: string;
 }
 
+export type TutorApplicationStatus =
+  | 'En attente'
+  | 'En discussion'
+  | 'Approuvée'
+  | 'Refusée';
+
+export type CompensationPreference =
+  | 'Partage 85% / 15%'
+  | 'Forfait fixe par séance'
+  | 'À discuter avec ESP';
+
+export interface TutorApplication {
+  id: string;
+  userId: string;
+  applicantName: string;
+  specialty: string;
+  bio: string;
+  focusAreas: string[];
+  desiredRateFcfa: number;
+  agreedRateFcfa?: number;
+  compensationPreference: CompensationPreference;
+  availability: string;
+  nextSlots: string[];
+  contactChannel: 'WhatsApp' | 'Téléphone' | 'E-mail';
+  contactValue: string;
+  message: string;
+  status: TutorApplicationStatus;
+  adminNote?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface TutorAccount {
   enabled: boolean;
   tutorId: string;
@@ -310,6 +342,7 @@ export interface TutorAccount {
   sessionRateFcfa?: number;
   availability: string;
   nextSlots: string[];
+  approvalStatus?: TutorApplicationStatus;
 }
 
 export interface AiStructuredResponse {
